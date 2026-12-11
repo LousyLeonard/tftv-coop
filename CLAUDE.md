@@ -1,0 +1,77 @@
+# tftv-coop
+
+Hotseat / async shared campaign for Phoenix Point running the Terror from the Void (TFTV) overhaul. This repo is Lawrence's fork of TFTV (upstream: github.com/Voland163/TFTV; fork: github.com/LousyLeonard/tftv-coop).
+
+## Goal
+
+One shared campaign. A host runs the geoscape; tactical missions are handed to different players. Target capabilities, in build order:
+
+1. **Shared save + save lock + launcher** so only one person holds the campaign at a time and the save moves automatically.
+2. **Exportable character pool** so players can design soldiers and have them appear as recruits.
+3. **Parallel missions** ("fork and rebase"): several delegated battles played at once, results merged back into the host's campaign.
+
+## Environment
+
+- Windows, Visual Studio 2026 Community (.NET desktop development + ASP.NET and web development workloads).
+- Mod code: C#, .NET Framework 4.7.2, Harmony patches (old-style csproj, `TFTV/TFTV.csproj`).
+- Launcher and lock service: .NET 10.
+- Game: Phoenix Point Complete Edition on Steam, Steam library on `D:\SteamLibrary`. TFTV requires all DLC.
+- `TFTV/TFTV.csproj` has some HintPaths pointing at `C:\Program Files (x86)\Steam\steamapps\common\Phoenix Point\...`; these must point at the D: install (`D:\SteamLibrary\steamapps\common\Phoenix Point\PhoenixPointWin64_Data\Managed\`). Most references come from `ModSDK/`.
+- Build flow: `TFTV.csproj` outputs to `Dist/`, and its post-build step copies `Dist/*` to `%USERPROFILE%\AppData\LocalLow\Snapshot Games Inc\Phoenix Point\Steam\WorkshopTool\TestMod`, which the game loads as a local mod (launch Steam with "Play Phoenix Point with mods", enable it in the Mods menu).
+- Branches: `coop` is the working branch, based on upstream tag `v.1.1.4.7` (latest public TFTV release, Hotfix 2 for Patch 26). `master` mirrors upstream master, which carries unreleased internal-beta builds (1.1.4.8+); never commit coop work to it. Remotes: `origin` = the fork, `upstream` = github.com/Voland163/TFTV. When upstream publishes a new release, merge its tag into `coop`.
+- All players must run the same build of `coop`; tag each build the group plays.
+- Never have two copies of TFTV active at once (Workshop subscription, `<game>\Mods\TFTV`, TestMod): they share mod ID `phoenixrising.tftv`.
+- Reading game code: ILSpy on `Assembly-CSharp.dll`.
+- Finding what TFTV already patches: `python3 -I tools/code_outline.py . TFTV --grep "<regex>"` (lists Harmony patches, defs, values, loc keys with path:line). Run it before adding any patch.
+- Upstream code conventions are in `.github/copilot-instructions.md` (Copilot-only file; follow its "Code Style" section here too: one combined Harmony patch per target method, don't Harmony-patch TFTV's own code, persist tactical mission state via `TFTVTacInstanceData`). Its feature notes (Affinities, Incidents, Marketplace, etc.) are upstream TFTV work, not this project.
+
+## Game facts
+
+- Single-player only; no official or modded multiplayer.
+- Geoscape runs in real time with pause. Each squad rides its own aircraft; several can travel at once. Geoscape time stops during a tactical battle; one battle at a time per save.
+- Saves: `.zsav`, in `%USERPROFILE%\AppData\LocalLow\Snapshot Games Inc\Phoenix Point\Steam\<SteamID64>\`. Geoscape and tactical data live in one file, written in sections (`GeoLevelSavegame`, `TacLevelSavegame`).
+- Steam Cloud syncs that whole folder (Auto-Cloud, 150 MiB quota). It must be disabled per player or it can overwrite saves placed by the launcher.
+- The save folder is named per Steam ID, so one shared folder cannot be junctioned for everyone; the launcher copies the campaign file into each player's own folder.
+- Mods can store per-save data via `RecordGeoscapeInstanceData` / `ProcessGeoscapeInstanceData` (TFTV uses this).
+
+## Relevant game types (from Assembly-CSharp metadata; method bodies not yet read)
+
+Mission results:
+- `TacMissionResult`: MissionId, FactionResults (FactionDef, State, UnitResults, SkillPoints, ObjectiveResults), BodypartDamageStatistics, GameplayEventsStatistics, EndedAtTurn, Statistics.
+- Unit results keyed by geoscape unit ID (`FactionResult.GetUnitByGeoUnitId`).
+- `GeoMission`: `ApplyMissionResults(result, squad)` (protected; TFTV already has one combined Postfix on it in `TFTV/TFTVHarmonyGeoscape.cs` (`GeoMission_ApplyMissionResults_patch`) — extend that rather than adding a second patch), `ApplyTacticalMissionResult(result, squad)`, public `Complete(TacMissionResult)`, `Launch(squad)`, `Cancel()`, events `OnMissionPreApplyResult`, `OnMissionCompleted`.
+
+Soldier identity / customisation:
+- `CharacterIdentity`: Name, Sex, VoiceProfileTag, CountryTag, FaceTag, RaceTag, HairTag, FacialHairTag, HairColorTag, EyeColorTag, PrimaryColorTag, SecondaryColorTag, PatternTag, FancyTag.
+- `CustomSoldierDbDef`: `Soldiers` (List<CharacterIdentity>), WeightMultiplier, `GenerateRandomSoldierIdentity` — a built-in pool of predefined soldiers fed into recruit generation (`RandomIdentityOptions.UseCustomSoldiers`). Likely the backer-soldier feature.
+- In-game customisation UI (`UIModuleSoldierCustomization`, `UIModuleUnitCustomization`): sex, race/skin, face, hair, facial hair, hair colour, eye colour, voice, armour primary/secondary colour, pattern, helmet toggle. No character pool screen, no import/export, no bios.
+- TFTV supports custom portraits (`Assets/Textures/Portraits`, see readme there).
+
+## Design
+
+### Save lock + launcher
+- **Lock store**: atomic compare-and-set is required (a sync folder cannot provide it). Options: small ASP.NET minimal API, or a private GitHub repo where pushing the lock commit is the lock (non-fast-forward push = lock taken). Lease with expiry and a manual break.
+- **Launcher (C#, .NET 10)**: acquire lock → verify game build + TFTV version + mod list against a pinned manifest → copy campaign save into the player's Steam save folder → start the game → on exit, upload newest `.zsav` → release lock, advance turn queue, post a Discord webhook.
+- Prune old local saves (large save lists slow the load screen).
+
+### Character pool
+- Export: write selected soldiers' `CharacterIdentity` to JSON (tags by Def name/GUID).
+- Import: on load, populate `CustomSoldierDbDef.Soldiers` from the JSON and enable it, so recruits are drawn from the pool.
+- Recruits are stored in the campaign save with standard tags, so only the host needs the import side.
+
+### Parallel missions ("fork and rebase")
+1. Host launches mission A, saves at battle start; that save goes to player A.
+2. Host reloads the pre-launch geoscape; the mod marks A as delegated (timer and site frozen, aircraft + squad locked).
+3. Host continues and delegates mission B the same way.
+4. Each player's mod exports the `TacMissionResult` to a file when the battle ends.
+5. Host's mod imports each result and runs the game's completion path (`Complete` / `ApplyMissionResults`) on the matching mission.
+
+Risks: delegated site must be frozen; results land late (keep gaps short); results carry absolute health/stamina; `Complete()` may need state that only exists after a real launch; `TacMissionResult` references Defs, so serialisation must reuse the game's serializer or map to a custom format; forced missions (ambushes, base defence) can't be delegated.
+
+## Next steps
+
+1. Install Phoenix Point (Steam, D: library), run once unmodded, disable Steam Cloud for it.
+2. Fix `TFTV.csproj` HintPaths for the D: install; build the solution (post-build copies it into TestMod).
+3. Launch with mods, enable TFTV, start a campaign to confirm the build loads.
+4. Read `GeoMission.Complete` / `ApplyMissionResults` and `CustomSoldierDbDef` bodies in ILSpy.
+5. Prototype: mod that exports `TacMissionResult` at battle end and imports it into a second copy of the save via `Complete()`; verify XP, injuries and rewards.
