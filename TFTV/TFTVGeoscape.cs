@@ -169,6 +169,7 @@ namespace TFTV
                 AircraftOrderWithoutVehicleId.RestoreVehicleOrder(Controller);
                 ReportScavengingSites(Controller, "Geoscape loaded");
                 TFTVLogger.Always($"Geoscape start finished");
+                TFTVCoop.CoopSelfTest.OnGeoscapeStart(gsController);
                 // TFTVExperimental.ResearchCalendarUtility.LogCalendars(Controller);
             }
             catch (Exception e)

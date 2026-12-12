@@ -55,7 +55,16 @@ namespace TFTV.TFTVCoop
             public string PhoenixState;
             public List<int> PhoenixUnitIds = new List<int>();
             public string ExportedAtUtc;
+
+            // TFTV state that reaches the geoscape outside TacMissionResult (see docs/stage1-mission-results.md).
+            // TFTVStamina.charactersWithDisabledBodyParts for this squad: broken limbs -> stamina 0 on the geoscape.
+            public Dictionary<int, List<string>> DisabledBodyParts = new Dictionary<int, List<string>>();
+            // TFTVRevenant.DeadSoldiersDelirium for soldiers who died in this battle.
+            public Dictionary<int, int> DeadSoldiersDelirium = new Dictionary<int, int>();
         }
+
+        /// <summary>Full path of the result written by the most recent export in this session.</summary>
+        internal static string LastExportPath { get; private set; }
 
         /// <summary>Called from TFTVTactical.OnTacticalEnd, while the tactical level still exists.</summary>
         internal static void RecordTacticalEnd(TacticalLevelController controller)
@@ -171,10 +180,30 @@ namespace TFTV.TFTVCoop
             if (phoenix != null)
             {
                 sidecar.PhoenixUnitIds = phoenix.GetUnitResultsData<TacActorUnitResult>().Select(u => (int)u.GeoUnitId).Where(id => id > 0).ToList();
+
+                HashSet<int> squad = new HashSet<int>(sidecar.PhoenixUnitIds);
+                foreach (KeyValuePair<int, List<string>> kv in TFTVStamina.charactersWithDisabledBodyParts ?? new Dictionary<int, List<string>>())
+                {
+                    if (squad.Contains(kv.Key))
+                    {
+                        sidecar.DisabledBodyParts[kv.Key] = kv.Value.ToList();
+                    }
+                }
+
+                HashSet<int> dead = new HashSet<int>(phoenix.GetUnitResultsData<TacActorUnitResult>().Where(u => !u.IsAlive).Select(u => (int)u.GeoUnitId));
+                foreach (KeyValuePair<int, int> kv in TFTVRevenant.DeadSoldiersDelirium ?? new Dictionary<int, int>())
+                {
+                    if (dead.Contains(kv.Key))
+                    {
+                        sidecar.DeadSoldiersDelirium[kv.Key] = kv.Value;
+                    }
+                }
             }
             File.WriteAllText(Path.Combine(CoopFolder, baseName + ".json"), JsonConvert.SerializeObject(sidecar, Formatting.Indented));
 
-            TFTVLogger.Always($"[Coop] exported {missionTypeName} ({sidecar.PhoenixState}, turn {sidecar.EndedAtTurn}, {runtimeDefs.Count} runtime defs) to {resultPath}");
+            LastExportPath = resultPath;
+            TFTVLogger.Always($"[Coop] exported {missionTypeName} ({sidecar.PhoenixState}, turn {sidecar.EndedAtTurn}, {runtimeDefs.Count} runtime defs, " +
+                $"{sidecar.DisabledBodyParts.Count} with broken limbs, {sidecar.DeadSoldiersDelirium.Count} dead with Delirium) to {resultPath}");
         }
 
         // ---------------------------------------------------------------- import
@@ -218,8 +247,11 @@ namespace TFTV.TFTVCoop
             success.Value = contents.Value != null;
         }
 
-        private static IEnumerator<NextUpdate> ImportCrt(string path, int siteId)
+        internal static bool LastImportSucceeded { get; private set; }
+
+        internal static IEnumerator<NextUpdate> ImportCrt(string path, int siteId)
         {
+            LastImportSucceeded = false;
             GeoLevelController level = GameUtl.CurrentLevel()?.GetComponent<GeoLevelController>();
             if (level == null)
             {
@@ -302,6 +334,15 @@ namespace TFTV.TFTVCoop
 
             AccessTools.Field(typeof(GeoMission), "_squad").SetValue(mission, new GeoSquad(units));
 
+            // TFTV state that vanilla has in memory before Complete: Delirium of the soldiers who died in the battle.
+            if (sidecar?.DeadSoldiersDelirium != null)
+            {
+                foreach (KeyValuePair<int, int> kv in sidecar.DeadSoldiersDelirium)
+                {
+                    TFTVRevenant.DeadSoldiersDelirium[kv.Key] = kv.Value;
+                }
+            }
+
             // Vanilla order on return from a battle (GeoLevelController level start): statistics, autosave, Complete.
             PhoenixStatisticsManager stats = GameUtl.GameComponent<PhoenixStatisticsManager>();
             if (result.Statistics != null)
@@ -315,6 +356,23 @@ namespace TFTV.TFTVCoop
 
             TFTVLogger.Always($"[Coop] importing {Path.GetFileName(path)} into {mission.MissionDef?.name} at site {mission.Site.SiteId} with {units.Count} units");
             mission.Complete(result);
+
+            // TFTV work that vanilla runs in OnGeoscapeStart, after Complete, on state from the battle: broken limbs
+            // (TFTVStamina.CheckBrokenLimbs zeroes the limb and stamina, then clears the list).
+            if (sidecar?.DisabledBodyParts != null && sidecar.DisabledBodyParts.Count > 0)
+            {
+                foreach (KeyValuePair<int, List<string>> kv in sidecar.DisabledBodyParts)
+                {
+                    if (!TFTVStamina.charactersWithDisabledBodyParts.TryGetValue(kv.Key, out List<string> parts))
+                    {
+                        TFTVStamina.charactersWithDisabledBodyParts[kv.Key] = parts = new List<string>();
+                    }
+                    parts.AddRange(kv.Value.Where(p => !parts.Contains(p)));
+                }
+                TFTVStamina.CheckBrokenLimbs(level.PhoenixFaction.Soldiers.ToList(), level);
+            }
+
+            LastImportSucceeded = true;
 
             level.View.ResetViewState(new UIStateInitial.Params
             {

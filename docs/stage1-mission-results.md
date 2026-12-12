@@ -124,6 +124,33 @@ Loading that autosave without a result takes vanilla's "no result" branch (~716)
 - `coop_import <file>` matched it, ran TFTV's `ApplyMissionResults` patch and the affinity recovery, and fired the story's own `PROG_NJ0_WIN` event. The results screen showed. No exceptions in `TFTV.log`.
 - Still to compare in detail against the vanilla outcome (save V): XP, injuries, loot, resources.
 
+**Comparison (2026-12-12):** vanilla return (V) against import (I) of the same Dreamers Awaken battle, using the dumps below. All 128 lines match except one: Sophia Brown's stamina, **0/40 in V and 36/40 in I**. In the battle her head was disabled (`TFTV.log`: "Sophia Brown has a disabled Head"). On the vanilla path, TFTV's broken-limb state (`TFTVStamina.charactersWithDisabledBodyParts`) survives to the geoscape and `CheckBrokenLimbs` in `OnGeoscapeStart` sets her stamina to 0. The import doesn't carry that state, so she keeps 40 minus the normal mission cost. This is the gap the "Must export" table predicted. XP, levels, skill points, health, items, storage, resources, research, diplomacy, missions, event variables and statistics are identical.
+
+### Automated self-test: `coop_selftest [siteId]`
+
+`TFTV/TFTVCoop/CoopSelfTest.cs` runs the whole comparison with no player input:
+1. Saves a fork point (`coop_fork_<stamp>`).
+2. Launches a site mission (the first scavenging site, or the given site ID) with the default squad from an aircraft with soldiers aboard, the same way the game's own debug launch does.
+3. Two seconds into the battle, through the game's own damage code (so TFTV's patches see it): breaks a limb on the first soldier, kills the second, does 20 damage to the third. Then `win`.
+4. After the normal return to the geoscape: dumps V, loads the fork point, runs `coop_import` on the exported result, dumps I.
+5. Writes `coop\dumps\selftest_<stamp>_report.txt` with the scripted steps and every line where V and I differ.
+
+`coop_selftest_reset` clears a stuck run. It only works for missions that exist on their site before launch, because the fork point is a save made before launch.
+
+The export now also carries TFTV's broken limbs (`charactersWithDisabledBodyParts`, applied after `Complete` with `TFTVStamina.CheckBrokenLimbs`) and dead soldiers' Delirium (`DeadSoldiersDelirium`, merged before `Complete`).
+
+### Comparing two campaigns with a state dump
+
+`TFTV/TFTVCoop/CoopStateDump.cs` writes the campaign state to `...\Phoenix Point\coop\dumps\<name>.txt`, sorted so that two dumps can be diffed. It includes:
+- geoscape time, skill points, resources and alien evolution;
+- every Phoenix character: level, XP, skill points, health, stamina, stats, abilities, armour, equipment, inventory and tags;
+- faction storage, completed research, diplomacy, sites with missions;
+- event-system variables, campaign statistics, and the TFTV revenant, Osiris and broken-limb state.
+
+It runs automatically after every `GeoMission.Complete` (`after_<mission>_<time>.txt`) and on demand with `coop_dump [name]`. The automatic dump is taken before TFTV's `OnGeoscapeStart` work on the vanilla path, so for a like-for-like comparison take manual dumps once both campaigns are back on the geoscape.
+
+Compare, for example in PowerShell: `Compare-Object (Get-Content V.txt) (Get-Content I.txt)`, or with VS Code's diff view (`code --diff V.txt I.txt`).
+
 ## Prototype (built, not yet tested in game)
 
 Code: `TFTV/TFTVCoop/CoopMissionTransfer.cs`, plus one line in `TFTVTactical.OnTacticalEnd` to note the mission type.

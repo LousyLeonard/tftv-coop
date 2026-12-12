@@ -196,6 +196,8 @@ namespace TFTV
                 return;
             }
 
+            TFTVCoop.CoopSelfTest.OnTacticalStart(tacController);
+
             /// ModMain is accesible at any time
 
             TFTVLogger.Always("OnTacticalStarted");
