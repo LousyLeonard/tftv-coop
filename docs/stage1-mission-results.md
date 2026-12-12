@@ -135,9 +135,19 @@ Loading that autosave without a result takes vanilla's "no result" branch (~716)
 4. After the normal return to the geoscape: dumps V, loads the fork point, runs `coop_import` on the exported result, dumps I.
 5. Writes `coop\dumps\selftest_<stamp>_report.txt` with the scripted steps and every line where V and I differ.
 
+Scenarios: `coop_selftest [basic|delirium|osiris|all] [siteId]`, default `all`. Each is set up by code before the fork point, so no campaign progress is needed:
+- `delirium`: the soldier who dies and the wounded one get Delirium 3. Checks that the death lands in `DeadSoldiersDelirium` (the revenant candidate list).
+- `osiris`: completes `PX_Project_Osiris_Research` (the research only, no rewards) and turns on TFTV's Osiris flag. Checks that the dead soldier lands in `ProjectOsirisStats` and that TFTV defers their skill-point refund.
+
+The report has `check (...)` lines for these in battle, after the vanilla return and after the import, so an identical diff can't come from a scenario silently not happening. The test also presses Return to Geoscape on the battle summary itself.
+
+The Osiris cloning offer is not tested separately: TFTV decides it from `ProjectOsirisStats` and the dead-soldier list, which the dump compares, and the import runs the same `RunProjectOsiris` call a vanilla return makes. The stats are saved with the campaign, so a missed call would only delay the offer to the next load.
+
+The setup changes the campaign in memory and in the fork save. Your own saves are untouched, but the game's autosaves during the run will include it.
+
 `coop_selftest_reset` clears a stuck run. It only works for missions that exist on their site before launch, because the fork point is a save made before launch.
 
-The export now also carries TFTV's broken limbs (`charactersWithDisabledBodyParts`, applied after `Complete` with `TFTVStamina.CheckBrokenLimbs`) and dead soldiers' Delirium (`DeadSoldiersDelirium`, merged before `Complete`).
+The export now also carries TFTV's broken limbs (`charactersWithDisabledBodyParts`, applied after `Complete` with `TFTVStamina.CheckBrokenLimbs`) and dead soldiers' Delirium (`DeadSoldiersDelirium`, merged before `Complete`), Project Osiris stats of the dead (`ProjectOsirisStats`) and the squad's `SlugOGStrength` (both merged before `Complete`, since TFTV's death refund reads them). After `Complete` the import also runs `CheckRevenantResearchRequirements` and `RunProjectOsiris`, as `OnGeoscapeStart` does on a vanilla return.
 
 ### Comparing two campaigns with a state dump
 

@@ -1,13 +1,16 @@
 using Base.Core;
 using Base.Serialization;
 using Base.Utils.GameConsole;
+using HarmonyLib;
 using PhoenixPoint.Common.Core;
 using PhoenixPoint.Common.Game;
 using PhoenixPoint.Geoscape.Entities;
+using PhoenixPoint.Geoscape.Entities.Research;
 using PhoenixPoint.Geoscape.Levels;
 using PhoenixPoint.Tactical.Entities;
 using PhoenixPoint.Tactical.Entities.Equipments;
 using PhoenixPoint.Tactical.Levels;
+using PhoenixPoint.Tactical.View;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -41,6 +44,14 @@ namespace TFTV.TFTVCoop
         private static string _resultPath;
         private static readonly List<string> _log = new List<string>();
 
+        // Scenarios: TFTV state set up by code before the fork point, so both V and I start from it.
+        private static bool _delirium;   // the soldier who dies has Delirium -> DeadSoldiersDelirium (revenant candidate)
+        private static bool _osiris;     // Project Osiris researched -> the dead soldier's stats go to ProjectOsirisStats
+        private const string OsirisResearchId = "PX_Project_Osiris_Research";
+
+        // Geoscape unit IDs picked before launch: limb broken, killed, wounded.
+        private static int _limbId, _killId, _woundId;
+
         private static void Log(string message)
         {
             _log.Add(message);
@@ -58,7 +69,7 @@ namespace TFTV.TFTVCoop
 
         public static class Commands
         {
-            [ConsoleCommand(Command = "coop_selftest", Description = "Usage: coop_selftest [siteId]. Saves a fork point, launches a site mission, scripts injuries, a death and a win, then compares vanilla return against coop_import. Report in coop\\dumps.")]
+            [ConsoleCommand(Command = "coop_selftest", Description = "Usage: coop_selftest [basic|delirium|osiris|all] [siteId]. Default all. Sets up the scenario, saves a fork point, launches a site mission, scripts injuries, a death and a win, then compares vanilla return against coop_import. Report in coop\\dumps.")]
             public static void CoopSelfTestCommand(IConsole console, params string[] args)
             {
                 try
@@ -75,7 +86,20 @@ namespace TFTV.TFTVCoop
                         return;
                     }
 
-                    int siteId = args.Length > 0 && int.TryParse(args[0], out int parsed) ? parsed : -1;
+                    int siteId = -1;
+                    List<string> words = new List<string>();
+                    foreach (string arg in args)
+                    {
+                        if (int.TryParse(arg, out int parsed)) siteId = parsed;
+                        else words.Add(arg.ToLowerInvariant());
+                    }
+                    bool all = words.Count == 0 || words.Contains("all");
+                    _delirium = all || words.Contains("delirium");
+                    _osiris = all || words.Contains("osiris");
+                    if (words.Contains("basic"))
+                    {
+                        _delirium = _osiris = false;
+                    }
                     GeoSite site = PickSite(level, siteId);
                     if (site == null)
                     {
@@ -96,6 +120,7 @@ namespace TFTV.TFTVCoop
                     _forkName = $"coop_fork_{_stamp}";
                     _siteId = site.SiteId;
                     _resultPath = null;
+                    Log($"scenarios: basic{(_delirium ? " + delirium" : "")}{(_osiris ? " + osiris" : "")}");
                     Log($"mission {site.ActiveMission.MissionDef?.name} at site {site.SiteId}, squad from {vehicle.Name}");
                     console.WriteLine("{0}", $"Self-test started on site {site.SiteId}. It runs by itself; the report goes to {CoopStateDump.DumpFolder}.");
 
@@ -137,11 +162,46 @@ namespace TFTV.TFTVCoop
         private static IEnumerator<NextUpdate> LaunchCrt(GeoSite site, GeoVehicle vehicle)
         {
             PhoenixGame game = GameUtl.GameComponent<PhoenixGame>();
+            GeoLevelController level = site.GeoLevel;
+            GeoMission mission = site.ActiveMission;
+            GeoSquad squad = new GeoSquad(mission.GetDefaultDeploymentSetup(level.PhoenixFaction, vehicle));
+
+            List<GeoCharacter> soldiers = squad.Units.Where(u => u.TemplateDef.IsHuman).OrderBy(u => (int)u.Id).ToList();
+            _limbId = soldiers.Count > 0 ? (int)soldiers[0].Id : 0;
+            _killId = soldiers.Count > 1 ? (int)soldiers[1].Id : 0;
+            _woundId = soldiers.Count > 2 ? (int)soldiers[2].Id : 0;
+
+            // Scenario setup, before the fork point so the vanilla and import campaigns both have it.
+            if (_delirium)
+            {
+                foreach (GeoCharacter c in soldiers.Where(c => (int)c.Id == _killId || (int)c.Id == _woundId))
+                {
+                    c.CharacterStats.Corruption.Set(3);
+                    Log($"setup: {(int)c.Id} {c.DisplayName} Delirium set to 3");
+                }
+            }
+            if (_osiris)
+            {
+                ResearchElement osiris = level.PhoenixFaction.Research.AllResearchesArray.FirstOrDefault(r => r.ResearchDef.Id == OsirisResearchId);
+                if (osiris == null)
+                {
+                    Log($"setup: research {OsirisResearchId} not found; Osiris scenario skipped");
+                    _osiris = false;
+                }
+                else
+                {
+                    if (!osiris.IsCompleted)
+                    {
+                        level.PhoenixFaction.Research.CompleteResearch(osiris);
+                    }
+                    TFTVRevenant.TFTVRevenantResearch.CheckProjectOsiris(level);
+                    Log($"setup: {OsirisResearchId} completed (Project Osiris active: {TFTVRevenant.TFTVRevenantResearch.ProjectOsiris})");
+                }
+            }
+
             yield return Timing.Current.Call(game.SaveManager.SaveWithName(_forkName, SerializationComponent.DefaultExtension));
             Log($"fork point saved as {_forkName}");
 
-            GeoMission mission = site.ActiveMission;
-            GeoSquad squad = new GeoSquad(mission.GetDefaultDeploymentSetup(site.GeoLevel.PhoenixFaction, vehicle));
             Log($"launching with {squad.Units.Count} units: {string.Join(", ", squad.Units.Select(u => $"{(int)u.Id} {u.DisplayName}"))}");
             _phase = Phase.InBattle;
             mission.Launch(squad);
@@ -172,22 +232,61 @@ namespace TFTV.TFTVCoop
                 .ToList();
             Log($"battle: {soldiers.Count} soldiers on the map");
 
-            if (soldiers.Count > 0)
+            TacticalActor limb = soldiers.FirstOrDefault(a => (int)a.GeoUnitId == _limbId);
+            TacticalActor kill = soldiers.FirstOrDefault(a => (int)a.GeoUnitId == _killId);
+            TacticalActor wound = soldiers.FirstOrDefault(a => (int)a.GeoUnitId == _woundId);
+            if (kill != null)
             {
-                BreakLimb(soldiers[0]);
-            }
-            if (soldiers.Count > 1)
-            {
-                Damage(soldiers[1], soldiers[1].Health + 1000f, "killed");
-            }
-            if (soldiers.Count > 2)
-            {
-                Damage(soldiers[2], 20f, "wounded (20 damage)");
+                Log($"battle: {(int)kill.GeoUnitId} {kill.DisplayName} has Delirium {kill.CharacterStats.Corruption.IntValue} in battle");
             }
 
-            yield return NextUpdate.Seconds(2f);
+            if (limb != null)
+            {
+                BreakLimb(limb);
+            }
+            if (kill != null)
+            {
+                Damage(kill, kill.Health + 1000f, "killed");
+            }
+            if (wound != null)
+            {
+                Damage(wound, 20f, "wounded (20 damage)");
+            }
+
+            yield return NextUpdate.Seconds(1f);
+            if (_delirium) Check("in battle", "dead soldier recorded in DeadSoldiersDelirium", TFTVRevenant.DeadSoldiersDelirium.ContainsKey(_killId));
+            if (_osiris) Check("in battle", "dead soldier recorded in ProjectOsirisStats", TFTVRevenant.TFTVRevenantResearch.ProjectOsirisStats.ContainsKey(_killId));
+
+            yield return NextUpdate.Seconds(1f);
             Log("battle: win");
             TacticalLevelController.WinGame(null);
+
+            // Press "Return to Geoscape" on the battle summary (TacticalView.GoToGeoscape, the button's handler).
+            yield return NextUpdate.Seconds(5f);
+            if (_phase == Phase.BattleScripted && controller != null && controller.IsGameOver && controller.View != null)
+            {
+                Log("battle: return to geoscape");
+                AccessTools.Method(typeof(TacticalView), "GoToGeoscape").Invoke(controller.View, null);
+            }
+        }
+
+        private static void Check(string when, string what, bool ok)
+        {
+            Log($"check ({when}): {what}: {(ok ? "yes" : "NO")}");
+        }
+
+        /// <summary>Scenario checks on the geoscape, so a clean diff can't come from the scenario silently not happening.</summary>
+        private static void CheckGeoscape(string when, GeoLevelController level)
+        {
+            if (_delirium)
+            {
+                Check(when, $"DeadSoldiersDelirium has {_killId}", TFTVRevenant.DeadSoldiersDelirium.ContainsKey(_killId));
+            }
+            if (_osiris)
+            {
+                Check(when, $"ProjectOsirisStats has {_killId}", TFTVRevenant.TFTVRevenantResearch.ProjectOsirisStats.ContainsKey(_killId));
+                Check(when, $"skill-point refund for {_killId} deferred for Osiris", TFTVExperienceDistribution.PendingDeathSkillPointRefunds.ContainsKey(_killId));
+            }
         }
 
         private static void BreakLimb(TacticalActor actor)
@@ -256,6 +355,7 @@ namespace TFTV.TFTVCoop
                 yield break;
             }
             Log($"vanilla return: result exported to {Path.GetFileName(_resultPath)}");
+            CheckGeoscape("vanilla return", level);
             CoopStateDump.Write(level, $"selftest_{_stamp}_V");
             Log("vanilla return: dumped V");
 
@@ -285,6 +385,7 @@ namespace TFTV.TFTVCoop
             }
 
             yield return NextUpdate.Seconds(1f);
+            CheckGeoscape("import", level);
             CoopStateDump.Write(level, $"selftest_{_stamp}_I");
             Log("import: dumped I");
 

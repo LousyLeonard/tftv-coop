@@ -61,6 +61,10 @@ namespace TFTV.TFTVCoop
             public Dictionary<int, List<string>> DisabledBodyParts = new Dictionary<int, List<string>>();
             // TFTVRevenant.DeadSoldiersDelirium for soldiers who died in this battle.
             public Dictionary<int, int> DeadSoldiersDelirium = new Dictionary<int, int>();
+            // TFTVRevenantResearch.ProjectOsirisStats for soldiers who died in this battle (only recorded once Project Osiris is researched).
+            public Dictionary<int, int[]> ProjectOsirisStats = new Dictionary<int, int[]>();
+            // TFTVRevenantResearch.SlugOGStrength for this squad (original strength of soldiers with Slug mutations; read by Osiris).
+            public Dictionary<int, int> SlugOGStrength = new Dictionary<int, int>();
         }
 
         /// <summary>Full path of the result written by the most recent export in this session.</summary>
@@ -198,12 +202,27 @@ namespace TFTV.TFTVCoop
                         sidecar.DeadSoldiersDelirium[kv.Key] = kv.Value;
                     }
                 }
+                foreach (KeyValuePair<int, int[]> kv in TFTVRevenant.TFTVRevenantResearch.ProjectOsirisStats ?? new Dictionary<int, int[]>())
+                {
+                    if (dead.Contains(kv.Key))
+                    {
+                        sidecar.ProjectOsirisStats[kv.Key] = kv.Value.ToArray();
+                    }
+                }
+                foreach (KeyValuePair<int, int> kv in TFTVRevenant.TFTVRevenantResearch.SlugOGStrength ?? new Dictionary<int, int>())
+                {
+                    if (squad.Contains(kv.Key))
+                    {
+                        sidecar.SlugOGStrength[kv.Key] = kv.Value;
+                    }
+                }
             }
             File.WriteAllText(Path.Combine(CoopFolder, baseName + ".json"), JsonConvert.SerializeObject(sidecar, Formatting.Indented));
 
             LastExportPath = resultPath;
             TFTVLogger.Always($"[Coop] exported {missionTypeName} ({sidecar.PhoenixState}, turn {sidecar.EndedAtTurn}, {runtimeDefs.Count} runtime defs, " +
-                $"{sidecar.DisabledBodyParts.Count} with broken limbs, {sidecar.DeadSoldiersDelirium.Count} dead with Delirium) to {resultPath}");
+                $"{sidecar.DisabledBodyParts.Count} with broken limbs, {sidecar.DeadSoldiersDelirium.Count} dead with Delirium, " +
+                $"{sidecar.ProjectOsirisStats.Count} Osiris candidates) to {resultPath}");
         }
 
         // ---------------------------------------------------------------- import
@@ -342,6 +361,22 @@ namespace TFTV.TFTVCoop
                     TFTVRevenant.DeadSoldiersDelirium[kv.Key] = kv.Value;
                 }
             }
+            // Project Osiris candidates must be known before Complete: TFTV's death refund (ActorKilledInGeoscape) defers
+            // the skill-point refund for them.
+            if (sidecar?.ProjectOsirisStats != null)
+            {
+                foreach (KeyValuePair<int, int[]> kv in sidecar.ProjectOsirisStats)
+                {
+                    TFTVRevenant.TFTVRevenantResearch.ProjectOsirisStats[kv.Key] = kv.Value;
+                }
+            }
+            if (sidecar?.SlugOGStrength != null)
+            {
+                foreach (KeyValuePair<int, int> kv in sidecar.SlugOGStrength)
+                {
+                    TFTVRevenant.TFTVRevenantResearch.SlugOGStrength[kv.Key] = kv.Value;
+                }
+            }
 
             // Vanilla order on return from a battle (GeoLevelController level start): statistics, autosave, Complete.
             PhoenixStatisticsManager stats = GameUtl.GameComponent<PhoenixStatisticsManager>();
@@ -371,6 +406,9 @@ namespace TFTV.TFTVCoop
                 }
                 TFTVStamina.CheckBrokenLimbs(level.PhoenixFaction.Soldiers.ToList(), level);
             }
+            // The rest of TFTVGeoscape.OnGeoscapeStart's battle follow-up, in the same order.
+            TFTVRevenant.TFTVRevenantResearch.CheckRevenantResearchRequirements(level);
+            TFTVProjectOsiris.RunProjectOsiris(level);
 
             LastImportSucceeded = true;
 

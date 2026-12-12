@@ -246,6 +246,9 @@ namespace TFTV.TFTVCoop
             Line(sb, $"revenantID {TFTVRevenant.revenantID}  revenantSpawned {TFTVRevenant.revenantSpawned}");
             Line(sb, $"RevenantPoints {TFTVRevenant.TFTVRevenantResearch.RevenantPoints}  RevenantCaptured {TFTVRevenant.TFTVRevenantResearch.RevenantCaptured}");
             Line(sb, $"ProjectOsirisStats {string.Join(", ", (TFTVRevenant.TFTVRevenantResearch.ProjectOsirisStats ?? new Dictionary<int, int[]>()).OrderBy(kv => kv.Key).Select(kv => $"{kv.Key}:[{string.Join(",", kv.Value)}]"))}");
+            Line(sb, $"ProjectOsiris {TFTVRevenant.TFTVRevenantResearch.ProjectOsiris}  IdProjectOsirisCandidate {(int)TFTVProjectOsiris.IdProjectOsirisCandidate}");
+            Line(sb, $"SlugOGStrength {Dict(TFTVRevenant.TFTVRevenantResearch.SlugOGStrength)}");
+            Line(sb, $"PendingDeathSkillPointRefunds {Dict(TFTVExperienceDistribution.PendingDeathSkillPointRefunds)}");
             Line(sb, $"charactersWithDisabledBodyParts {string.Join(", ", (TFTVStamina.charactersWithDisabledBodyParts ?? new Dictionary<int, List<string>>()).OrderBy(kv => kv.Key).Select(kv => $"{kv.Key}:[{string.Join(",", kv.Value.OrderBy(x => x))}]"))}");
         }
 
