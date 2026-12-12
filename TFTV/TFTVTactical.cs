@@ -266,6 +266,7 @@ namespace TFTV
         {
 
             TFTVLogger.Always("OnTacticalEnd check");
+            TFTVCoop.CoopMissionTransfer.RecordTacticalEnd(Controller);
             TFTVRevenant.revenantCanSpawn = false;
             TFTVRevenant.TFTVRevenantResearch.CheckRevenantCapturedOrKilled(Controller);
 
