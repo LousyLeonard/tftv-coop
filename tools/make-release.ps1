@@ -28,6 +28,10 @@ if ($Publish) {
     if (((Invoke-Git rev-list --count 'HEAD..origin/coop') | Out-String).Trim() -ne '0') { throw 'origin/coop has commits you don''t: pull first.' }
 }
 $commit = ((Invoke-Git rev-parse --short HEAD) | Out-String).Trim()
+$existing = ((& git.exe tag --points-at HEAD --list 'coop-*') | Out-String).Trim() -split "`r?`n" | Where-Object { $_ } | Select-Object -First 1
+if (-not $Tag -and $existing) {
+    $Tag = $existing # this commit is already tagged (e.g. a publish that failed after tagging): release under that tag
+}
 if (-not $Tag) {
     $base = 'coop-' + (Get-Date -Format 'yyyy.MM.dd')
     $Tag = $base; $n = 2
@@ -79,19 +83,26 @@ Compress-Archive (Join-Path $stage 'TFTV') $zipOut
 $size = '{0:N1} MB' -f ((Get-Item $zipOut).Length / 1MB)
 Write-Host "Zip: $zipOut ($size)"
 
+# the fork (origin), named explicitly: with an upstream remote too, gh would otherwise pick upstream's repo
+$originUrl = ((Invoke-Git remote get-url origin) | Out-String).Trim()
+if ($originUrl -notmatch 'github\.com[:/](?<repo>[^/]+/[^/]+?)(\.git)?$') { throw "origin isn't a GitHub repo: $originUrl" }
+$ghRepo = $Matches.repo
+
 if (-not $Publish) {
     Write-Host "Not published. To publish this build: rerun with -Publish (same commit), or by hand:"
     Write-Host "  git tag $Tag; git push origin $Tag"
-    Write-Host "  gh release create $Tag `"$zipOut`" --title `"$Tag`" --notes `"Coop build $commit`" --latest"
+    Write-Host "  gh release create $Tag `"$zipOut`" --repo $ghRepo --title `"$Tag`" --notes `"Coop build $commit`" --latest"
     exit 0
 }
 
 # ------------------------------------------------------------ publish
 $notes = "Coop build of TFTV, commit $commit. Install: see COOP-README.md in the zip, or README.md in the repo.`n`nEveryone in the campaign must run the same build."
-Invoke-Git tag -a $Tag -m "tftv-coop $Tag" | Out-Null
+if ($Tag -ne $existing) {
+    Invoke-Git tag -a $Tag -m "tftv-coop $Tag" | Out-Null
+}
 Invoke-Git push -q origin $Tag | Out-Null
-& gh release create $Tag $zipOut --title $Tag --notes $notes --latest
-if ($LASTEXITCODE -ne 0) { throw 'gh release create failed (the tag is pushed; rerun the gh command above).' }
+& gh release create $Tag $zipOut --repo $ghRepo --title $Tag --notes $notes --latest
+if ($LASTEXITCODE -ne 0) { throw "gh release create failed. The tag $Tag is pushed to $ghRepo; rerun this script on the same commit to retry." }
 Write-Host "Published $Tag."
 
 
