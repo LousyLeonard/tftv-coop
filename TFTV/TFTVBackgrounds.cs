@@ -845,6 +845,19 @@ namespace TFTV
         [HarmonyPatch(typeof(UIStateRosterDeployment), "EnterState")] //VERIFIED
         public static class TFTV_UIStateRosterDeployment_EnterState_patch
         {
+            // tftv-coop: the Delegate button (TFTVCoop/CoopDelegateButton)
+            public static void Postfix(UIStateRosterDeployment __instance)
+            {
+                try
+                {
+                    TFTVCoop.CoopDelegateButton.OnEnter(__instance, GameUtl.CurrentLevel().GetComponent<GeoLevelController>().View.GeoscapeModules.DeploymentMissionBriefingModule);
+                }
+                catch (Exception e)
+                {
+                    TFTVLogger.Error(e);
+                }
+            }
+
 
             public static void Prefix(UIStateRosterDeployment __instance)
             {

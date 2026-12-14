@@ -209,6 +209,7 @@ namespace TFTV
                 {
                     try
                     {
+                        TFTVCoop.CoopBattleReports.TicketMenu.OnMainMenu(__instance); // tftv-coop: LOAD TACTICAL MISSION
                         UIModuleModManager modManagerUI = __instance.HomeScreenModules.ModManagerModule;
                         ModManager modManager = TFTVMain.Main.GetGame().ModManager;
 

@@ -171,6 +171,7 @@ namespace TFTV
                 ReportScavengingSites(Controller, "Geoscape loaded");
                 TFTVLogger.Always($"Geoscape start finished");
                 TFTVCoop.CoopDelegation.OnGeoscapeStart(gsController);
+                TFTVCoop.CoopBattleReports.OnGeoscapeStart(gsController);
                 TFTVCoop.CoopSelfTest.OnGeoscapeStart(gsController);
                 // TFTVExperimental.ResearchCalendarUtility.LogCalendars(Controller);
             }

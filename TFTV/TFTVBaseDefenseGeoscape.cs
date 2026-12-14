@@ -3723,6 +3723,10 @@ namespace TFTV
             {
                 try
                 {
+                    if (!TFTVCoop.CoopDelegation.AllowCancel(__instance)) // tftv-coop: delegated missions stay
+                    {
+                        return false;
+                    }
                     GeoSite geoSite = __instance.Site;
 
 
@@ -3753,6 +3757,10 @@ namespace TFTV
             {
                 try
                 {
+                    if (!TFTVCoop.CoopDelegation.AllowCancel(__instance)) // tftv-coop: delegated missions stay
+                    {
+                        return false;
+                    }
 
                     GeoSite phoenixBase = __instance.Site;
 

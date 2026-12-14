@@ -14,6 +14,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 
 namespace TFTV.TFTVCoop
 {
@@ -48,6 +49,7 @@ namespace TFTV.TFTVCoop
             public string Route;            // "snapshot" or "battle"
             public int SiteId;
             public string MissionDef;
+            public string MissionTitle; // the mission's name as the game shows it
             public string MissionClass;
             public List<int> Squad = new List<int>();
             public List<string> SquadNames = new List<string>();
@@ -65,7 +67,13 @@ namespace TFTV.TFTVCoop
         /// <summary>Open delegations in the loaded campaign; saved in TFTVGSInstanceData.CoopDelegations.</summary>
         public static List<Record> Records = new List<Record>();
 
-        internal static string TicketFolder => Path.Combine(CoopMissionTransfer.CoopFolder, "tickets");
+        // Local hand-off folders. A launcher (Stage 2) will sync them with the shared store; until then coop_deliver
+        // moves outbox to inbox on one machine. Host: outbox\tickets out, inbox\results in. Player: inbox\tickets in, outbox\results out.
+        internal static string TicketFolder => Path.Combine(CoopMissionTransfer.CoopFolder, "outbox", "tickets");
+        internal static string OutboxResults => Path.Combine(CoopMissionTransfer.CoopFolder, "outbox", "results");
+        internal static string InboxTickets => Path.Combine(CoopMissionTransfer.CoopFolder, "inbox", "tickets");
+        internal static string InboxResults => Path.Combine(CoopMissionTransfer.CoopFolder, "inbox", "results");
+        internal static string DoneFolder => Path.Combine(CoopMissionTransfer.CoopFolder, "inbox", "done");
 
         private static string _armedRoute;      // the next launch is delegated by this route
         private static bool _bypass;            // our own relaunch of a ticket's battle
@@ -74,11 +82,31 @@ namespace TFTV.TFTVCoop
         internal static bool Busy { get; private set; }
 
         /// <summary>Set while this game plays a ticket's battle; the export carries it, and the return goes to the menu.</summary>
-        internal static string PlayingTicketId { get; private set; }
+        internal static string PlayingTicketId { get; set; }
         /// <summary>The self-test keeps the geoscape after a ticket's battle instead of going to the main menu.</summary>
         internal static bool SuppressLobby;
 
-        internal static void Arm(string route) => _armedRoute = route;
+        private static GeoMission _armedMission; // set by the Delegate button: only this mission's launch is delegated
+
+        internal static void Arm(string route, GeoMission mission = null)
+        {
+            _armedRoute = route;
+            _armedMission = mission;
+        }
+
+        internal static void Disarm() => Arm(null);
+
+        /// <summary>Drops an arm set by the Delegate button; one set from the console stays.</summary>
+        internal static void DisarmButton()
+        {
+            if (_armedMission != null)
+            {
+                Disarm();
+            }
+        }
+
+        /// <summary>Whether the Delegate button is offered for this mission.</summary>
+        internal static bool CanDelegate(GeoMission mission) => !IsTutorial(mission) && !IsDelegated(mission);
 
         /// <summary>Name of the save being loaded (PhoenixSaveManager.LatestSave is the newest save, not the loaded one).</summary>
         internal static string LoadedSave { get; private set; }
@@ -87,6 +115,8 @@ namespace TFTV.TFTVCoop
         internal static void OnLoadingSave(PPSavegameMetaData save)
         {
             LoadedSave = save?.Name;
+            // a ticket battle is re-identified from what is loaded: the ticket itself, or a mid-battle save of it (TFTVTacInstanceData)
+            PlayingTicketId = null;
         }
 
         internal static Record Find(GeoMission mission)
@@ -131,7 +161,12 @@ namespace TFTV.TFTVCoop
                         return true;
                     }
                     string route = _armedRoute;
-                    _armedRoute = null;
+                    GeoMission armedFor = _armedMission;
+                    Disarm();
+                    if (armedFor != null && armedFor != mission)
+                    {
+                        return true;
+                    }
                     if (IsTutorial(mission))
                     {
                         Say("tutorial missions are not delegated; launching it normally");
@@ -179,6 +214,7 @@ namespace TFTV.TFTVCoop
                 Route = route,
                 SiteId = mission.Site.SiteId,
                 MissionDef = mission.MissionDef?.name,
+                MissionTitle = mission.MissionName?.Localize(),
                 MissionClass = mission.GetType().Name,
                 Squad = squad.Units.Select(u => (int)u.Id).ToList(),
                 SquadNames = squad.Units.Select(u => u.DisplayName).ToList(),
@@ -225,7 +261,7 @@ namespace TFTV.TFTVCoop
                 return;
             }
             Directory.CreateDirectory(TicketFolder);
-            File.Copy(path, Path.Combine(TicketFolder, record.TicketId + Path.GetExtension(path)), true);
+            File.Copy(path, Path.Combine(TicketFolder, record.TicketSave + Path.GetExtension(path)), true);
         }
 
         /// <summary>A save just written has no Path in its metadata; it sits next to the other saves, named after the save.</summary>
@@ -248,7 +284,7 @@ namespace TFTV.TFTVCoop
         private static void WriteTicketInfo(Record record)
         {
             Directory.CreateDirectory(TicketFolder);
-            File.WriteAllText(Path.Combine(TicketFolder, record.TicketId + ".json"), JsonConvert.SerializeObject(record, Formatting.Indented));
+            File.WriteAllText(Path.Combine(TicketFolder, record.TicketSave + ".json"), JsonConvert.SerializeObject(record, Formatting.Indented));
         }
 
         // ------------------------------------------------------------ battle route: save the battle, back to the host
@@ -318,7 +354,8 @@ namespace TFTV.TFTVCoop
                 {
                     string ticket = PlayingTicketId;
                     PlayingTicketId = null;
-                    Say($"ticket {ticket} played; the result is in {CoopMissionTransfer.CoopFolder}");
+                    Say($"ticket {ticket} played; the result is in {OutboxResults}");
+                    CoopBattleReports.TicketPlayed(ticket);
                     if (!SuppressLobby)
                     {
                         GameUtl.GameComponent<PhoenixGame>().FinishLevelAndGoToLobby();
@@ -381,24 +418,47 @@ namespace TFTV.TFTVCoop
             return false;
         }
 
-        [HarmonyPatch(typeof(GeoMission), nameof(GeoMission.Cancel))]
-        internal static class GeoMission_Cancel_patch
+        /// <summary>
+        /// False when the game tries to cancel a delegated mission: it stays on the host's map until its result arrives.
+        /// GeoMission.Cancel and GeoPhoenixBaseDefenseMission.Cancel call this from TFTV's own Cancel patches
+        /// (TFTVBaseDefenseGeoscape); the other overrides are patched below. Each override has to be stopped itself:
+        /// skipping only base.Cancel() still runs the override's own clean-up (a story mission clears the site's
+        /// mission and re-sets its story event, which then fires again).
+        /// </summary>
+        internal static bool AllowCancel(GeoMission mission)
         {
+            if (!IsDelegated(mission))
+            {
+                return true;
+            }
+            TFTVLogger.Always($"[Coop] kept delegated mission {mission.MissionDef?.name} at site {mission.Site?.SiteId} from being cancelled; called from:\n{Environment.StackTrace}");
+            return false;
+        }
+
+        [HarmonyPatch]
+        internal static class GeoMission_CancelOverrides_patch
+        {
+            public static IEnumerable<MethodBase> TargetMethods()
+            {
+                yield return AccessTools.Method(typeof(GeoCustomMission), nameof(GeoMission.Cancel));
+                yield return AccessTools.Method(typeof(GeoAncientSiteMission), nameof(GeoMission.Cancel));
+                yield return AccessTools.Method(typeof(GeoSabotageZoneMission), nameof(GeoMission.Cancel));
+                yield return AccessTools.Method(typeof(GeoStealAircraftMission), nameof(GeoMission.Cancel));
+                yield return AccessTools.Method(typeof(GeoStealResearchMission), nameof(GeoMission.Cancel));
+                yield return AccessTools.Method(typeof(GeoStealResourcesFromHavenMission), nameof(GeoMission.Cancel));
+            }
+
             public static bool Prefix(GeoMission __instance)
             {
                 try
                 {
-                    if (IsDelegated(__instance))
-                    {
-                        TFTVLogger.Always($"[Coop] kept delegated mission {__instance.MissionDef?.name} at site {__instance.Site?.SiteId} from being cancelled");
-                        return false;
-                    }
+                    return AllowCancel(__instance);
                 }
                 catch (Exception e)
                 {
                     TFTVLogger.Error(e);
+                    return true;
                 }
-                return true;
             }
         }
 

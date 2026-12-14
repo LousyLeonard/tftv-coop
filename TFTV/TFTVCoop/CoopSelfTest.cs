@@ -422,7 +422,7 @@ namespace TFTV.TFTVCoop
         {
             CoopDelegation.Record record = CoopDelegation.LastDelegation;
             Check("host", $"ticket {record?.TicketSave} written to the ticket folder", record != null && Directory.Exists(CoopDelegation.TicketFolder)
-                && Directory.GetFiles(CoopDelegation.TicketFolder, record.TicketId + ".*").Any(f => !f.EndsWith(".json")));
+                && Directory.GetFiles(CoopDelegation.TicketFolder, "*" + record.TicketId + ".*").Any(f => !f.EndsWith(".json")));
             Check("host", "delegation is in the host's campaign", record != null && CoopDelegation.FindByTicket(record.TicketId) != null);
             PhoenixGame game = GameUtl.GameComponent<PhoenixGame>();
             PPSavegameMetaData ticket = game.SaveManager.GetSaves().OfType<PPSavegameMetaData>().FirstOrDefault(s => s.Name == record?.TicketSave);

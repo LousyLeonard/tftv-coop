@@ -29,12 +29,32 @@ Console commands:
 - `coop_delegations`: list open delegations.
 - `coop_undelegate <ticketId>`: take a mission back.
 
+## Hand-off folders and Battle Reports
+
+Tickets and results move through local folders under `coop`, which the launcher (Stage 2) will sync with the shared store:
+- `outbox\tickets`: tickets this campaign delegated (`coop_ticket_<id>.zsav` + `.json`);
+- `outbox\results`: results of ticket battles played here;
+- `inbox\tickets`: tickets for this player to play, offered on the main menu ("A delegated mission is waiting for you. PLAY NOW / LATER"); PLAY NOW copies the ticket into the save folder and loads it;
+- `inbox\results`: results for whoever holds the campaign. While a geoscape is open the mod checks every 2 seconds: a result for an open delegation pauses time and shows "A Battle Report has arrived. DEBRIEF NOW / LATER". LATER keeps it under a REPORTS button next to Bases (with the count); DEBRIEF NOW applies it (the usual results screen and story events);
+- `inbox\done`: applied results and played tickets.
+
+A result whose ticket is not an open delegation of the loaded campaign is ignored by the inbox and refused by `coop_import`. Results are tied to the campaign, not a person: whoever holds the campaign applies them.
+
+On one machine, `coop_deliver` stands in for the launcher: it moves everything in `outbox` to `inbox`. `coop_requeue` puts the most recently finished ticket and result back in the inbox, to repeat a test. In a battle, the game's own `win` and `lose` console commands end it at once.
+
+### Local test
+1. Load a campaign save, open a mission's deployment screen and press DELEGATE.
+2. Console: `coop_deliver` (the ticket moves to `inbox\tickets`).
+3. Quit to the main menu: LOAD TACTICAL MISSION appears under Load Game. Open it, load the ticket, play the battle (or type `win`), Return to Geoscape: back to the main menu, where the option has gone (the ticket is done).
+4. Console: `coop_deliver` (the result moves to `inbox\results`).
+5. Load `coop_host_<id>` (or a later save of that campaign): within a few seconds time pauses and the Battle Report popup appears. Try LATER, then the REPORTS button, then DEBRIEF NOW.
+
 ## Walkthrough: the host (player A)
 
 1. Start Steam with "Play Phoenix Point with mods", on the group's tagged `coop` build. Load the campaign as usual.
 2. Play the geoscape as normal: research, build, fly aircraft, and equip soldiers in the usual screens.
-3. When a mission is ready to hand off, open the console (backtick) and type `coop_delegate`, or `coop_delegate battle` for the battle route.
-4. Launch the mission as usual. Pick the site, the aircraft and the squad on the deployment screen, then press the launch button.
+3. When a mission is ready to hand off, send the squad as usual and pick the soldiers and their equipment on the deployment screen.
+4. Press **DELEGATE** (above the launch button) instead of launching. It isn't shown for tutorial missions. It uses the snapshot route; for the battle route, type `coop_delegate battle` in the console and press the normal launch button.
 5. **Snapshot route:** the save curtain shows twice, the console says `delegated: ticket coop_ticket_<id> is ready`, and you're back on the geoscape. The mission stays on the map.
    **Battle route:** the battle loads. If TFTV's player-deployment option is on, you place the squad and press DEPLOY. The mod then saves the battle and loads your geoscape again, so that's two loading screens.
 6. Send the ticket to the player: `%USERPROFILE%\AppData\LocalLow\Snapshot Games Inc\Phoenix Point\coop\tickets\<id>.zsav` (the `.json` next to it describes it). For now this is by hand; the launcher will do it.
@@ -94,7 +114,7 @@ Fixed along the way: the snapshot ticket was saved before `GeoMission.Launch` fi
 
 Needed before real play:
 - **Recovery while away** (low priority): delegated soldiers are healthy at launch, so the game recovering them on the host changes little; the result then sets their health to how the battle left them, and they recover from there. The difference from vanilla is only that recovery starts when the result is applied, not when the battle ended.
-- **A Delegate button** on the deployment screen instead of the console command, with the route as an option.
+- **Battle route on the button**: the DELEGATE button only does the snapshot route; the battle route still needs the console.
 - **Launcher and mission board (Stage 2):** list tickets, claim with a lock, copy the ticket into B's save folder, start the game, upload the result, and have the host's mod import it on arrival (a popup: "Mission X completed by B. Apply?").
 - **Raids, base defence, haven defence, ambush and the other types in the self-test.** The code path is the same for all of them, but the test needs those missions on the map, which takes gameplay. Investigate the game's debug commands for spawning missions, so the self-test can create each type itself.
 

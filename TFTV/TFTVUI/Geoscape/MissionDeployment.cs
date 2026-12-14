@@ -114,6 +114,7 @@ namespace TFTV.TFTVUI.Geoscape
                     UIModuleDeploymentMissionBriefing uIModuleDeploymentMissionBriefing = controller.View.GeoscapeModules.DeploymentMissionBriefingModule;
 
                     uIModuleDeploymentMissionBriefing.MissionNameText.transform.DestroyChildren();
+                    TFTVCoop.CoopDelegateButton.OnExit(); // tftv-coop
 
                 }
                 catch (Exception e)

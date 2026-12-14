@@ -124,11 +124,13 @@ namespace TFTV.TFTVCoop
 
         private static IEnumerator<NextUpdate> ExportCrt(TacticalGameResult tacGameResult, string missionTypeName)
         {
-            Directory.CreateDirectory(CoopFolder);
+            // a delegated mission's battle goes to the outbox, for the campaign holder
+            string folder = CoopDelegation.PlayingTicketId != null ? CoopDelegation.OutboxResults : CoopFolder;
+            Directory.CreateDirectory(folder);
 
             string safeType = string.IsNullOrEmpty(missionTypeName) ? "unknown" : missionTypeName;
             string baseName = $"{ResultPrefix}{DateTime.UtcNow:yyyyMMdd_HHmmss}_{safeType}";
-            string resultPath = Path.Combine(CoopFolder, baseName + SerializationComponent.DefaultExtension);
+            string resultPath = Path.Combine(folder, baseName + SerializationComponent.DefaultExtension);
             string tempPath = resultPath + ".tmp";
 
             SerializationComponent serialization = GameUtl.GameComponent<PhoenixGame>().SaveManager.Serializer;
@@ -223,7 +225,7 @@ namespace TFTV.TFTVCoop
                     }
                 }
             }
-            File.WriteAllText(Path.Combine(CoopFolder, baseName + ".json"), JsonConvert.SerializeObject(sidecar, Formatting.Indented));
+            File.WriteAllText(Path.Combine(folder, baseName + ".json"), JsonConvert.SerializeObject(sidecar, Formatting.Indented));
 
             LastExportPath = resultPath;
             CoopStatsMerge.OnBattleExported();
@@ -311,7 +313,9 @@ namespace TFTV.TFTVCoop
             }
             else if (sidecar?.TicketId != null)
             {
-                Report($"result is for ticket {sidecar.TicketId}, which is not delegated in this campaign; matching by mission type");
+                // already applied, taken back with coop_undelegate, or from another campaign
+                Report($"result is for ticket {sidecar.TicketId}, which is not an open delegation in this campaign; not applied");
+                yield break;
             }
 
             // The mission ID is new on every launch, so match by mission type (and site ID if given).

@@ -47,6 +47,7 @@ namespace TFTV
         public List<string> HopliteKillList;
         public Dictionary<float, float> ConsolePositionsInBaseDefense;
         public Dictionary<string, int> CoopStatsBase; // tftv-coop: shared statistics counters at battle start (TFTVCoop/CoopStatsMerge)
+        public string CoopTicketId; // tftv-coop: this battle is a delegated mission's ticket (TFTVCoop/CoopDelegation)
         public Dictionary<int, int> CyclopsMolecularTargeting;
         public int DeployedAircraftCaptureCapacity;
         public bool ContainmentFacilityPresent;
@@ -299,6 +300,7 @@ namespace TFTV
                 TFTVTacInstanceData data = (TFTVTacInstanceData)instanceData;
                 TFTVStamina.charactersWithDisabledBodyParts = data.charactersWithBrokenLimbs;
                 TFTVCoop.CoopStatsMerge.OnTacticalSaveLoaded(data.CoopStatsBase);
+                TFTVCoop.CoopDelegation.PlayingTicketId = data.CoopTicketId ?? TFTVCoop.CoopDelegation.PlayingTicketId;
                 TFTVVoidOmens.VoidOmensCheck = data.VoidOmensCheck;
                 TFTVTouchedByTheVoid.TBTVVariable = data.TBTVVariable;
                 TFTVTouchedByTheVoid.UmbraResearched = data.UmbraResearched;
@@ -442,6 +444,7 @@ namespace TFTV
             {
                 charactersWithBrokenLimbs = TFTVStamina.charactersWithDisabledBodyParts,
                 CoopStatsBase = TFTVCoop.CoopStatsMerge.StatsBase,
+                CoopTicketId = TFTVCoop.CoopDelegation.PlayingTicketId,
                 VoidOmensCheck = TFTVVoidOmens.VoidOmensCheck,
                 TBTVVariable = TFTVTouchedByTheVoid.TBTVVariable,
                 UmbraResearched = TFTVTouchedByTheVoid.UmbraResearched,
