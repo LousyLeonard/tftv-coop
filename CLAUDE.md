@@ -57,6 +57,9 @@ Mission types (`GeoMission` subclasses): scavenging, ambush, ancient site, story
 Approved exceptions:
 - **Tutorial missions** (mission type name contains "Tutorial") must not be delegated: the host plays them. Approved 2026-12-12. TFTV disables saving in them and the result export already skips them.
 
+### Rule: players cooperate
+Everyone in the campaign works together. Don't build guards against a player misusing the system (locking a delegated squad or aircraft, blocking the host from cancelling, redeploying or re-equipping): coordination is the players' job. Build protection only against things the game does by itself, such as timers expiring or the game cancelling a mission on load.
+
 ### Save lock + launcher
 - **Lock store**: atomic compare-and-set is required (a sync folder cannot provide it). Options: small ASP.NET minimal API, or a private GitHub repo where pushing the lock commit is the lock (non-fast-forward push = lock taken). Lease with expiry and a manual break.
 - **Launcher (C#, .NET 10)**: acquire lock → verify game build + TFTV version + mod list against a pinned manifest → copy campaign save into the player's Steam save folder → start the game → on exit, upload newest `.zsav` → release lock, advance turn queue, post a Discord webhook.

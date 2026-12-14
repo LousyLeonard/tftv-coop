@@ -59,6 +59,8 @@ namespace TFTV.TFTVCoop
         private static string _stamp;
         private static string _forkName;
         private static bool _parallel;
+        private static List<string> _routes = new List<string>(); // delegate mode: CoopDelegation routes to test
+        private static bool _expectBattle, _battleDone;            // a loaded ticket's geoscape start comes before its battle
         private static BattleSpec _b1, _b2;
         private static readonly Dictionary<string, string> _results = new Dictionary<string, string>();
         private static readonly List<string> _log = new List<string>();
@@ -96,7 +98,7 @@ namespace TFTV.TFTVCoop
 
         public static class Commands
         {
-            [ConsoleCommand(Command = "coop_selftest", Description = "Usage: coop_selftest [basic|delirium|osiris|all] [parallel] [siteId [siteId2]]. Default all, single mission. Runs battles and imports by itself and compares them; report in coop\\dumps.")]
+            [ConsoleCommand(Command = "coop_selftest", Description = "Usage: coop_selftest [basic|delirium|osiris|all] [parallel | delegate [battle|both]] [siteId [siteId2]]. Default all, single mission. Runs battles and imports by itself and compares them; report in coop\\dumps.")]
             public static void CoopSelfTestCommand(IConsole console, params string[] args)
             {
                 try
@@ -122,6 +124,19 @@ namespace TFTV.TFTVCoop
                     }
                     _parallel = words.Contains("parallel");
                     words.Remove("parallel");
+                    _routes.Clear();
+                    if (words.Remove("delegate"))
+                    {
+                        bool both = words.Remove("both");
+                        bool battle = words.Remove("battle");
+                        if (both || !battle) _routes.Add(CoopDelegation.Snapshot);
+                        if (both || battle) _routes.Add(CoopDelegation.Battle);
+                        if (_parallel)
+                        {
+                            console.WriteLine("{0}", "delegate and parallel can't be combined yet.");
+                            return;
+                        }
+                    }
                     bool all = words.Count == 0 || words.Contains("all");
                     _delirium = all || words.Contains("delirium");
                     _osiris = all || words.Contains("osiris");
@@ -166,7 +181,9 @@ namespace TFTV.TFTVCoop
                     }
                     else
                     {
-                        GeoSquad squad = new GeoSquad(sites[0].ActiveMission.GetDefaultDeploymentSetup(level.PhoenixFaction, vehicle));
+                        // a mission that already has a squad (e.g. a story mission in its launch autosave) keeps it
+                        GeoSquad squad = (GeoSquad)AccessTools.Field(typeof(GeoMission), "_squad").GetValue(sites[0].ActiveMission)
+                            ?? new GeoSquad(sites[0].ActiveMission.GetDefaultDeploymentSetup(level.PhoenixFaction, vehicle));
                         _b1 = new BattleSpec { Label = "R1", SiteId = sites[0].SiteId, Squad = squad.Units.Where(u => u.TemplateDef.IsHuman).Select(u => (int)u.Id).OrderBy(id => id).ToList() };
                     }
 
@@ -199,9 +216,9 @@ namespace TFTV.TFTVCoop
 
         private static List<GeoSite> PickSites(GeoLevelController level, List<int> siteIds, int count)
         {
-            List<GeoSite> withMission = level.Map.AllSites.Where(s => s.ActiveMission != null && !s.ActiveMission.IsCompleted && !s.ActiveMission.IsTemporaryMission).ToList();
+            List<GeoSite> withMission = level.Map.AllSites.Where(s => s.ActiveMission != null && !s.ActiveMission.IsCompleted).ToList();
             List<GeoSite> picked = siteIds.Select(id => withMission.FirstOrDefault(s => s.SiteId == id)).Where(s => s != null).ToList();
-            foreach (GeoSite s in withMission.Where(s => s.Type == GeoSiteType.Scavenging).OrderBy(s => s.SiteId))
+            foreach (GeoSite s in withMission.Where(s => s.Type == GeoSiteType.Scavenging && !s.ActiveMission.IsTemporaryMission).OrderBy(s => s.SiteId))
             {
                 if (picked.Count >= count) break;
                 if (!picked.Contains(s)) picked.Add(s);
@@ -221,6 +238,27 @@ namespace TFTV.TFTVCoop
         private static void QueueSteps()
         {
             _steps.Enqueue(SetupAndForkCrt);
+            if (_routes.Count > 0)
+            {
+                // vanilla reference, then for each route: delegate from the fork point, play the ticket, import on the host
+                _steps.Enqueue(level => LaunchCrt(level, _b1));
+                _steps.Enqueue(level => CollectCrt(level, "R1"));
+                _steps.Enqueue(level => DumpCrt(level, "V", "vanilla return"));
+                foreach (string route in _routes)
+                {
+                    string label = "I_" + route;
+                    _steps.Enqueue(LoadForkCrt);
+                    _steps.Enqueue(level => DelegateCrt(level, _b1, route));
+                    _steps.Enqueue(level => PlayTicketCrt(level, route));
+                    _steps.Enqueue(level => CollectTicketResultCrt(level, "R_" + route));
+                    _steps.Enqueue(level => LoadHostCrt(level));
+                    _steps.Enqueue(level => ImportCrt(level, "R_" + route, _b1));
+                    _steps.Enqueue(level => CheckDelegationClearedCrt(level, label));
+                    _steps.Enqueue(level => DumpCrt(level, label, $"delegated ({route}), played from the ticket, imported on the host"));
+                }
+                _steps.Enqueue(level => ReportCrt(level, _routes.Select(r => "I_" + r).ToArray()));
+                return;
+            }
             if (!_parallel)
             {
                 _steps.Enqueue(level => LaunchCrt(level, _b1));
@@ -277,6 +315,12 @@ namespace TFTV.TFTVCoop
             {
                 return;
             }
+            if (_expectBattle && !_battleDone)
+            {
+                // a snapshot ticket's geoscape: CoopDelegation launches its battle; continue after the battle
+                return;
+            }
+            _expectBattle = _battleDone = false;
             _currentBattle = null;
             GameUtl.GameComponent<PhoenixGame>().Timing.Start(RunStepsCrt(level), CatchAndAbort);
         }
@@ -336,6 +380,98 @@ namespace TFTV.TFTVCoop
             _pendingBattle = battle;
             _waitingForLevel = true;
             mission.Launch(squad);
+        }
+
+        // ------------------------------------------------------------ delegate mode steps
+
+        private static IEnumerator<NextUpdate> DelegateCrt(GeoLevelController level, BattleSpec battle, string route)
+        {
+            GeoSite site = level.Map.AllSites.FirstOrDefault(s => s.SiteId == battle.SiteId);
+            GeoMission mission = site?.ActiveMission;
+            if (mission == null || mission.IsCompleted)
+            {
+                Abort($"site {battle.SiteId} has no open mission to delegate");
+                yield break;
+            }
+            GeoSquad squad = new GeoSquad(mission.GetDefaultDeploymentSetup(battle.Squad.Select(id => Soldier(level, id)).ToList()));
+            CoopDelegation.Record before = CoopDelegation.LastDelegation;
+            Log($"delegate ({route}): launching {mission.MissionDef?.name} at site {battle.SiteId} with delegation armed");
+            CoopDelegation.Arm(route);
+            if (route == CoopDelegation.Battle)
+            {
+                // the host's game enters the battle, saves it as the ticket, and loads the host save: continue there
+                _waitingForLevel = true;
+                mission.Launch(squad);
+                yield break;
+            }
+            mission.Launch(squad);
+            for (int i = 0; i < 600 && (CoopDelegation.Busy || CoopDelegation.LastDelegation == before); i++)
+            {
+                yield return NextUpdate.Seconds(0.1f);
+            }
+            if (CoopDelegation.LastDelegation == before)
+            {
+                Abort("the delegation did not complete (see the [Coop] lines in TFTV.log)");
+                yield break;
+            }
+            Check("host after delegating", "mission is recorded as delegated", CoopDelegation.IsDelegated(mission));
+            Check("host after delegating", "host stayed on the geoscape (no battle load)", GameUtl.CurrentLevel()?.GetComponent<GeoLevelController>() == level);
+        }
+
+        private static IEnumerator<NextUpdate> PlayTicketCrt(GeoLevelController level, string route)
+        {
+            CoopDelegation.Record record = CoopDelegation.LastDelegation;
+            Check("host", $"ticket {record?.TicketSave} written to the ticket folder", record != null && Directory.Exists(CoopDelegation.TicketFolder)
+                && Directory.GetFiles(CoopDelegation.TicketFolder, record.TicketId + ".*").Any(f => !f.EndsWith(".json")));
+            Check("host", "delegation is in the host's campaign", record != null && CoopDelegation.FindByTicket(record.TicketId) != null);
+            PhoenixGame game = GameUtl.GameComponent<PhoenixGame>();
+            PPSavegameMetaData ticket = game.SaveManager.GetSaves().OfType<PPSavegameMetaData>().FirstOrDefault(s => s.Name == record?.TicketSave);
+            if (ticket == null)
+            {
+                Abort($"ticket save {record?.TicketSave} not found");
+                yield break;
+            }
+            Log($"player: loading ticket {ticket.Name}");
+            _pendingBattle = _b1;
+            _expectBattle = route == CoopDelegation.Snapshot;
+            _battleDone = false;
+            CoopDelegation.SuppressLobby = true;
+            _waitingForLevel = true;
+            game.Timing.Start(game.SaveManager.LoadGame(ticket), CatchAndAbort);
+        }
+
+        private static IEnumerator<NextUpdate> CollectTicketResultCrt(GeoLevelController level, string label)
+        {
+            yield return Timing.Current.Call(CollectCrt(level, label));
+            if (!_running)
+            {
+                yield break;
+            }
+            string sidecar = Path.ChangeExtension(_results[label], ".json");
+            string ticketId = File.Exists(sidecar) ? Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(sidecar))["TicketId"]?.ToString() : null;
+            Check("player", $"result carries ticket {CoopDelegation.LastDelegation?.TicketId}", ticketId != null && ticketId == CoopDelegation.LastDelegation?.TicketId);
+        }
+
+        private static IEnumerator<NextUpdate> LoadHostCrt(GeoLevelController level)
+        {
+            PhoenixGame game = GameUtl.GameComponent<PhoenixGame>();
+            string name = CoopDelegation.LastDelegation?.HostSave;
+            PPSavegameMetaData host = game.SaveManager.GetSaves().OfType<PPSavegameMetaData>().FirstOrDefault(s => s.Name == name);
+            if (host == null)
+            {
+                Abort($"host save {name} not found");
+                yield break;
+            }
+            Log($"host: loading {name}");
+            CoopDelegation.SuppressLobby = false;
+            _waitingForLevel = true;
+            game.Timing.Start(game.SaveManager.LoadGame(host), CatchAndAbort);
+        }
+
+        private static IEnumerator<NextUpdate> CheckDelegationClearedCrt(GeoLevelController level, string when)
+        {
+            Check(when, "delegation cleared after the import", CoopDelegation.FindByTicket(CoopDelegation.LastDelegation?.TicketId) == null);
+            yield break;
         }
 
         private static IEnumerator<NextUpdate> CollectCrt(GeoLevelController level, string label)
@@ -439,6 +575,7 @@ namespace TFTV.TFTVCoop
             yield return NextUpdate.Seconds(5f);
             if (_running && _currentBattle == battle && controller != null && controller.IsGameOver && controller.View != null)
             {
+                _battleDone = true;
                 Log($"battle {battle.Label}: return to geoscape");
                 AccessTools.Method(typeof(TacticalView), "GoToGeoscape").Invoke(controller.View, null);
             }

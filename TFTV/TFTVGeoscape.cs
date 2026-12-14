@@ -42,6 +42,7 @@ namespace TFTV
         public Dictionary<int, int> ProjectOsirisSlugOGStrength = TFTVRevenant.TFTVRevenantResearch.SlugOGStrength;
         // Death SP refunds deferred while the soldier is a Project Osiris candidate (added later: null in older saves)
         public Dictionary<int, int> PendingDeathSkillPointRefunds;
+        public List<TFTVCoop.CoopDelegation.Record> CoopDelegations; // tftv-coop: delegated missions (TFTVCoop/CoopDelegation)
         public Dictionary<int, Dictionary<string, double>> PhoenixBasesUnderAttack = TFTVBaseDefenseGeoscape.PhoenixBasesUnderAttack;
         public Dictionary<int, int> PhoenixBasesContainmentBreach = TFTVBaseDefenseGeoscape.PhoenixBasesUnderAttackSchedule;
         public List<int> InfestedPhoenixBases = new List<int>();
@@ -169,6 +170,7 @@ namespace TFTV
                 AircraftOrderWithoutVehicleId.RestoreVehicleOrder(Controller);
                 ReportScavengingSites(Controller, "Geoscape loaded");
                 TFTVLogger.Always($"Geoscape start finished");
+                TFTVCoop.CoopDelegation.OnGeoscapeStart(gsController);
                 TFTVCoop.CoopSelfTest.OnGeoscapeStart(gsController);
                 // TFTVExperimental.ResearchCalendarUtility.LogCalendars(Controller);
             }
@@ -294,6 +296,7 @@ namespace TFTV
                 ProjectOsirisStatsSaveData = TFTVRevenant.TFTVRevenantResearch.ProjectOsirisStats,
                 ProjectOsirisSlugOGStrength = TFTVRevenant.TFTVRevenantResearch.SlugOGStrength,
                 PendingDeathSkillPointRefunds = new Dictionary<int, int>(TFTVExperienceDistribution.PendingDeathSkillPointRefunds),
+                CoopDelegations = TFTVCoop.CoopDelegation.Records,
                 PhoenixBasesUnderAttack = TFTVBaseDefenseGeoscape.PhoenixBasesUnderAttack,
                 PhoenixBasesContainmentBreach = TFTVBaseDefenseGeoscape.PhoenixBasesUnderAttackSchedule,
                 InfestedPhoenixBases = TFTVBaseDefenseGeoscape.PhoenixBasesInfested,
@@ -393,6 +396,7 @@ namespace TFTV
                         TFTVExperienceDistribution.PendingDeathSkillPointRefunds[refund.Key] = refund.Value;
                     }
                 }
+                TFTVCoop.CoopDelegation.Records = data.CoopDelegations ?? new List<TFTVCoop.CoopDelegation.Record>();
                 TFTVBaseDefenseGeoscape.PhoenixBasesUnderAttack = data.PhoenixBasesUnderAttack;
                 TFTVBaseDefenseGeoscape.PhoenixBasesUnderAttackSchedule = data.PhoenixBasesContainmentBreach;
                 TFTVBaseDefenseGeoscape.PhoenixBasesInfested = data.InfestedPhoenixBases;

@@ -82,6 +82,7 @@ namespace TFTV
 
             public static void Prefix(PPSavegameMetaData gameData)
             {
+                TFTVCoop.CoopDelegation.OnLoadingSave(gameData);
                 try
                 {
 

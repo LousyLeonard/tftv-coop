@@ -410,6 +410,7 @@
     <Compile Include="TFTVCoop\CoopStateDump.cs" />
     <Compile Include="TFTVCoop\CoopSelfTest.cs" />
     <Compile Include="TFTVCoop\CoopStatsMerge.cs" />
+    <Compile Include="TFTVCoop\CoopDelegation.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="TFTVTacticalUtils.cs" />
     <Compile Include="TFTVTradingRecruiting.cs" />

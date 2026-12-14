@@ -341,6 +341,20 @@ namespace TFTV
         [HarmonyPatch(typeof(GeoMission), "Launch")]
         public static class GeoMission_Launch_InfestationStory_Patch
         {
+            // tftv-coop: a delegated mission is being played elsewhere and can't be launched again here.
+            public static bool Prefix(GeoMission __instance)
+            {
+                try
+                {
+                    return TFTVCoop.CoopDelegation.AllowLaunch(__instance);
+                }
+                catch (Exception e)
+                {
+                    TFTVLogger.Error(e);
+                    return true;
+                }
+            }
+
             public static void Postfix(GeoMission __instance, GeoSquad squad)
             {
                 try

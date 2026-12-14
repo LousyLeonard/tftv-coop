@@ -120,7 +120,11 @@ namespace TFTV
         {
             try
             {
-                GeoLevelController controller = GameUtl.CurrentLevel().GetComponent<GeoLevelController>();
+                GeoLevelController controller = GameUtl.CurrentLevel()?.GetComponent<GeoLevelController>();
+                if (controller?.View?.GeoscapeModules?.ResourcesModule == null)
+                {
+                    return; // tftv-coop: the geoscape is being unloaded (a save loaded right after a geoscape start)
+                }
                 UIModuleInfoBar uIModuleInfoBar = controller.View.GeoscapeModules.ResourcesModule;
 
                 UIAnimatedResourceController foodController = uIModuleInfoBar.FoodController;

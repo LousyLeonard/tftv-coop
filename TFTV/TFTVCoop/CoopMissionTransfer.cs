@@ -55,6 +55,8 @@ namespace TFTV.TFTVCoop
             public string PhoenixState;
             public List<int> PhoenixUnitIds = new List<int>();
             public string ExportedAtUtc;
+            // Set when the battle was played from a delegation ticket (CoopDelegation).
+            public string TicketId;
             // Shared statistics counters at the start of the battle (CoopStatsMerge), so the host can add the battle's change.
             public Dictionary<string, int> StatsBase;
 
@@ -178,6 +180,7 @@ namespace TFTV.TFTVCoop
             ResultSidecar sidecar = new ResultSidecar
             {
                 MissionType = missionTypeName,
+                TicketId = CoopDelegation.PlayingTicketId,
                 StatsBase = CoopStatsMerge.StatsBase,
                 MissionId = tacGameResult.Result.MissionId.ToString(),
                 EndedAtTurn = tacGameResult.Result.EndedAtTurn,
@@ -298,6 +301,18 @@ namespace TFTV.TFTVCoop
                 yield break;
             }
             TacMissionResult result = tacGameResult.Result;
+
+            // A delegated mission: the ticket names its site.
+            CoopDelegation.Record delegation = CoopDelegation.FindByTicket(sidecar?.TicketId);
+            if (delegation != null)
+            {
+                siteId = delegation.SiteId;
+                Report($"result is for ticket {delegation.TicketId}: {delegation.MissionDef} at site {delegation.SiteId}");
+            }
+            else if (sidecar?.TicketId != null)
+            {
+                Report($"result is for ticket {sidecar.TicketId}, which is not delegated in this campaign; matching by mission type");
+            }
 
             // The mission ID is new on every launch, so match by mission type (and site ID if given).
             List<GeoMission> candidates = level.Map.AllSites
@@ -421,6 +436,10 @@ namespace TFTV.TFTVCoop
             TFTVRevenant.TFTVRevenantResearch.CheckRevenantResearchRequirements(level);
             TFTVProjectOsiris.RunProjectOsiris(level);
 
+            if (delegation != null)
+            {
+                CoopDelegation.Completed(delegation);
+            }
             LastImportSucceeded = true;
 
             level.View.ResetViewState(new UIStateInitial.Params
@@ -444,7 +463,7 @@ namespace TFTV.TFTVCoop
         // The console that started the current import, so its messages show where the player typed the command.
         private static IConsole _console;
 
-        private static void Report(string message)
+        internal static void Report(string message)
         {
             TFTVLogger.Always($"[Coop] {message}");
             Debug.Log($"[Coop] {message}");
