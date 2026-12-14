@@ -35,7 +35,8 @@ if (-not $Tag -and $existing) {
 if (-not $Tag) {
     $base = 'coop-' + (Get-Date -Format 'yyyy.MM.dd')
     $Tag = $base; $n = 2
-    $taken = @((Invoke-Git tag --list "$base*") + (Invoke-Git ls-remote --tags origin "$base*" | ForEach-Object { ($_ -split 'refs/tags/')[1] }))
+    # @() each side: a single tag comes back as a string, and string + array would join them as text
+    $taken = @(Invoke-Git tag --list "$base*") + @(Invoke-Git ls-remote --tags origin "$base*" | ForEach-Object { (($_ -split 'refs/tags/')[1]) -replace '\^\{\}$', '' })
     while ($taken -contains $Tag) { $Tag = "$base-$n"; $n++ }
 }
 Write-Host "Release $Tag from $commit"
