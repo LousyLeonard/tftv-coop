@@ -1,4 +1,4 @@
-# Builds the coop mod against this PC's game and makes the release zip players install.
+﻿# Builds the coop mod against this PC's game and makes the release zip players install.
 # The build that goes into the zip is also installed into TestMod, so what you play is what you release.
 #
 #   powershell -ExecutionPolicy Bypass -File tools\make-release.ps1               # build + zip only
@@ -15,23 +15,23 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 Set-Location $repo
 
-function Git { $out = & git @args 2>&1; if ($LASTEXITCODE -ne 0) { throw "git $args failed: $out" }; $out }
+function Invoke-Git { $out = & git.exe @args 2>&1; if ($LASTEXITCODE -ne 0) { throw "git $args failed: $out" }; $out }
 
 # ------------------------------------------------------------ checks
 if (Get-Process PhoenixPointWin64 -ErrorAction SilentlyContinue) { throw 'Close Phoenix Point first: the build replaces TestMod.' }
-$branch = (Git rev-parse --abbrev-ref HEAD) | Out-String
+$branch = (Invoke-Git rev-parse --abbrev-ref HEAD) | Out-String
 if ($branch.Trim() -ne 'coop') { throw "Releases come from the coop branch (this is $($branch.Trim()))." }
-$dirty = (Git status --porcelain) | Out-String
+$dirty = (Invoke-Git status --porcelain) | Out-String
 if ($dirty.Trim()) { throw "Commit or stash your changes first: a release must be a commit.`n$dirty" }
 if ($Publish) {
-    Git fetch -q origin coop | Out-Null
-    if (((Git rev-list --count 'HEAD..origin/coop') | Out-String).Trim() -ne '0') { throw 'origin/coop has commits you don''t: pull first.' }
+    Invoke-Git fetch -q origin coop | Out-Null
+    if (((Invoke-Git rev-list --count 'HEAD..origin/coop') | Out-String).Trim() -ne '0') { throw 'origin/coop has commits you don''t: pull first.' }
 }
-$commit = ((Git rev-parse --short HEAD) | Out-String).Trim()
+$commit = ((Invoke-Git rev-parse --short HEAD) | Out-String).Trim()
 if (-not $Tag) {
     $base = 'coop-' + (Get-Date -Format 'yyyy.MM.dd')
     $Tag = $base; $n = 2
-    $taken = @((Git tag --list "$base*") + (Git ls-remote --tags origin "$base*" | ForEach-Object { ($_ -split 'refs/tags/')[1] }))
+    $taken = @((Invoke-Git tag --list "$base*") + (Invoke-Git ls-remote --tags origin "$base*" | ForEach-Object { ($_ -split 'refs/tags/')[1] }))
     while ($taken -contains $Tag) { $Tag = "$base-$n"; $n++ }
 }
 Write-Host "Release $Tag from $commit"
@@ -88,8 +88,9 @@ if (-not $Publish) {
 
 # ------------------------------------------------------------ publish
 $notes = "Coop build of TFTV, commit $commit. Install: see COOP-README.md in the zip, or README.md in the repo.`n`nEveryone in the campaign must run the same build."
-Git tag -a $Tag -m "tftv-coop $Tag" | Out-Null
-Git push -q origin $Tag | Out-Null
+Invoke-Git tag -a $Tag -m "tftv-coop $Tag" | Out-Null
+Invoke-Git push -q origin $Tag | Out-Null
 & gh release create $Tag $zipOut --title $Tag --notes $notes --latest
 if ($LASTEXITCODE -ne 0) { throw 'gh release create failed (the tag is pushed; rerun the gh command above).' }
 Write-Host "Published $Tag."
+
