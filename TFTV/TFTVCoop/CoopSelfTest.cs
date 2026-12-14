@@ -3,6 +3,7 @@ using Base.Serialization;
 using Base.Utils.GameConsole;
 using HarmonyLib;
 using PhoenixPoint.Common.Core;
+using PhoenixPoint.Common.Entities;
 using PhoenixPoint.Common.Game;
 using PhoenixPoint.Geoscape.Entities;
 using PhoenixPoint.Geoscape.Entities.Research;
@@ -21,36 +22,53 @@ using UnityEngine;
 namespace TFTV.TFTVCoop
 {
     /// <summary>
-    /// coop_selftest [siteId]: runs the whole Stage 1 comparison with no input.
+    /// coop_selftest [basic|delirium|osiris|all] [parallel] [siteId [siteId2]]: runs a Stage 1 comparison with no input.
     ///
-    /// 1. Geoscape: saves a fork point ("coop_fork_&lt;stamp&gt;"), then launches a site mission with the default squad.
-    /// 2. Battle: breaks a limb on the first soldier, kills the second, wounds the third (through the game's own damage
-    ///    code, so TFTV's tactical patches run), then wins. The battle result is exported as usual.
-    /// 3. Back on the geoscape (vanilla return): dumps the state as V.
-    /// 4. Loads the fork point, imports the exported result, dumps the state as I.
-    /// 5. Writes coop\dumps\selftest_&lt;stamp&gt;_report.txt: what was scripted, and every line that differs between V and I.
+    /// Single (default): set up the scenario, save a fork point F, launch a site mission, script the battle (limb
+    /// broken, one killed, one wounded, win, Return to Geoscape), dump the vanilla return as V; load F, import the
+    /// result, dump I; report the V/I differences.
+    ///
+    /// Parallel: two missions with two halves of the squad, as two players would play them from the same fork.
+    /// V  = F, battle 1, battle 2 (one after the other, the vanilla reference);
+    /// R2 = battle 2 played again from F (what a second player would send back);
+    /// I12 = F, import R1, import R2;  I21 = F, import R2, import R1.
+    /// Both import orders must match V. This is what the statistics merge (CoopStatsMerge) is for: with vanilla's
+    /// replace-everything, the second import would wipe the first.
     ///
     /// Only for missions that sit on their site before launch (scavenging sites, nests, ...): the fork point is a save
     /// made before launch.
     /// </summary>
     internal static class CoopSelfTest
     {
-        private enum Phase { None, Launching, InBattle, BattleScripted, LoadingFork }
+        private class BattleSpec
+        {
+            public string Label;
+            public int SiteId;
+            public List<int> Squad = new List<int>();
+            public int LimbId => Squad.Count > 0 ? Squad[0] : 0;
+            public int KillId => Squad.Count > 1 ? Squad[1] : 0;
+            public int WoundId => Squad.Count > 2 ? Squad[2] : 0;
+        }
 
-        private static Phase _phase = Phase.None;
+        private static bool _running;
+        private static bool _waitingForLevel;     // a step launched a battle or loaded a save; continue on the next geoscape start
+        private static BattleSpec _pendingBattle; // to script on the next tactical start
+        private static BattleSpec _currentBattle;
+        private static readonly Queue<Func<GeoLevelController, IEnumerator<NextUpdate>>> _steps = new Queue<Func<GeoLevelController, IEnumerator<NextUpdate>>>();
+
         private static string _stamp;
         private static string _forkName;
-        private static int _siteId = -1;
-        private static string _resultPath;
+        private static bool _parallel;
+        private static BattleSpec _b1, _b2;
+        private static readonly Dictionary<string, string> _results = new Dictionary<string, string>();
         private static readonly List<string> _log = new List<string>();
 
-        // Scenarios: TFTV state set up by code before the fork point, so both V and I start from it.
-        private static bool _delirium;   // the soldier who dies has Delirium -> DeadSoldiersDelirium (revenant candidate)
-        private static bool _osiris;     // Project Osiris researched -> the dead soldier's stats go to ProjectOsirisStats
+        // Scenarios: TFTV state set up by code before the fork point, so every campaign in the test starts from it.
+        private static bool _delirium;   // the soldiers who die have Delirium -> DeadSoldiersDelirium (revenant candidates)
+        private static bool _osiris;     // Project Osiris researched -> the dead soldiers' stats go to ProjectOsirisStats
         private const string OsirisResearchId = "PX_Project_Osiris_Research";
 
-        // Geoscape unit IDs picked before launch: limb broken, killed, wounded.
-        private static int _limbId, _killId, _woundId;
+        private static IEnumerable<BattleSpec> Battles => new[] { _b1, _b2 }.Where(b => b != null);
 
         private static void Log(string message)
         {
@@ -61,22 +79,31 @@ namespace TFTV.TFTVCoop
         private static void Abort(string message)
         {
             Log("ABORTED: " + message);
-            WriteReport(null, null);
-            _phase = Phase.None;
+            WriteReport();
+            Stop();
         }
 
-        // ------------------------------------------------------------ 1. geoscape: fork point + launch
+        private static void Stop()
+        {
+            _running = false;
+            _waitingForLevel = false;
+            _pendingBattle = null;
+            _currentBattle = null;
+            _steps.Clear();
+        }
+
+        // ------------------------------------------------------------ start
 
         public static class Commands
         {
-            [ConsoleCommand(Command = "coop_selftest", Description = "Usage: coop_selftest [basic|delirium|osiris|all] [siteId]. Default all. Sets up the scenario, saves a fork point, launches a site mission, scripts injuries, a death and a win, then compares vanilla return against coop_import. Report in coop\\dumps.")]
+            [ConsoleCommand(Command = "coop_selftest", Description = "Usage: coop_selftest [basic|delirium|osiris|all] [parallel] [siteId [siteId2]]. Default all, single mission. Runs battles and imports by itself and compares them; report in coop\\dumps.")]
             public static void CoopSelfTestCommand(IConsole console, params string[] args)
             {
                 try
                 {
-                    if (_phase != Phase.None)
+                    if (_running)
                     {
-                        console.WriteLine("{0}", $"A self-test is already running (phase {_phase}). Use coop_selftest_reset to clear it.");
+                        console.WriteLine("{0}", "A self-test is already running. Use coop_selftest_reset to clear it.");
                         return;
                     }
                     GeoLevelController level = GameUtl.CurrentLevel()?.GetComponent<GeoLevelController>();
@@ -86,13 +113,15 @@ namespace TFTV.TFTVCoop
                         return;
                     }
 
-                    int siteId = -1;
+                    List<int> siteIds = new List<int>();
                     List<string> words = new List<string>();
                     foreach (string arg in args)
                     {
-                        if (int.TryParse(arg, out int parsed)) siteId = parsed;
+                        if (int.TryParse(arg, out int parsed)) siteIds.Add(parsed);
                         else words.Add(arg.ToLowerInvariant());
                     }
+                    _parallel = words.Contains("parallel");
+                    words.Remove("parallel");
                     bool all = words.Count == 0 || words.Contains("all");
                     _delirium = all || words.Contains("delirium");
                     _osiris = all || words.Contains("osiris");
@@ -100,36 +129,62 @@ namespace TFTV.TFTVCoop
                     {
                         _delirium = _osiris = false;
                     }
-                    GeoSite site = PickSite(level, siteId);
-                    if (site == null)
+
+                    List<GeoSite> sites = PickSites(level, siteIds, _parallel ? 2 : 1);
+                    if (sites == null)
                     {
-                        console.WriteLine("{0}", siteId >= 0 ? $"Site {siteId} has no active mission." : "No scavenging site with a mission found; give a site ID (see coop_missions).");
+                        console.WriteLine("{0}", $"Need {(_parallel ? 2 : 1)} site(s) with a mission; give site IDs (see coop_missions).");
                         return;
                     }
 
-                    GeoVehicle vehicle = site.GetPlayerVehiclesOnSite().FirstOrDefault(v => v.GetCharacterCount() > 0)
-                        ?? level.PhoenixFaction.Vehicles.FirstOrDefault(v => v.GetCharacterCount() > 0);
+                    GeoVehicle vehicle = sites[0].GetPlayerVehiclesOnSite().FirstOrDefault(v => v.GetCharacterCount() > 0)
+                        ?? level.PhoenixFaction.Vehicles.OrderByDescending(v => v.GetCharacterCount()).FirstOrDefault(v => v.GetCharacterCount() > 0);
                     if (vehicle == null)
                     {
                         console.WriteLine("{0}", "No Phoenix aircraft with soldiers aboard.");
                         return;
                     }
+                    List<GeoCharacter> soldiers = vehicle.Soldiers.OrderBy(c => (int)c.Id).ToList();
 
                     _log.Clear();
+                    _results.Clear();
+                    _steps.Clear();
                     _stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
                     _forkName = $"coop_fork_{_stamp}";
-                    _siteId = site.SiteId;
-                    _resultPath = null;
-                    Log($"scenarios: basic{(_delirium ? " + delirium" : "")}{(_osiris ? " + osiris" : "")}");
-                    Log($"mission {site.ActiveMission.MissionDef?.name} at site {site.SiteId}, squad from {vehicle.Name}");
-                    console.WriteLine("{0}", $"Self-test started on site {site.SiteId}. It runs by itself; the report goes to {CoopStateDump.DumpFolder}.");
+                    _b1 = _b2 = null;
 
-                    _phase = Phase.Launching;
-                    GameUtl.GameComponent<PhoenixGame>().Timing.Start(LaunchCrt(site, vehicle), CatchAndAbort);
+                    if (_parallel)
+                    {
+                        if (soldiers.Count < 4)
+                        {
+                            console.WriteLine("{0}", $"Parallel needs at least 4 soldiers on one aircraft; {vehicle.Name} has {soldiers.Count}.");
+                            return;
+                        }
+                        int half = (soldiers.Count + 1) / 2;
+                        _b1 = new BattleSpec { Label = "R1", SiteId = sites[0].SiteId, Squad = soldiers.Take(half).Select(c => (int)c.Id).ToList() };
+                        _b2 = new BattleSpec { Label = "R2", SiteId = sites[1].SiteId, Squad = soldiers.Skip(half).Select(c => (int)c.Id).ToList() };
+                    }
+                    else
+                    {
+                        GeoSquad squad = new GeoSquad(sites[0].ActiveMission.GetDefaultDeploymentSetup(level.PhoenixFaction, vehicle));
+                        _b1 = new BattleSpec { Label = "R1", SiteId = sites[0].SiteId, Squad = squad.Units.Where(u => u.TemplateDef.IsHuman).Select(u => (int)u.Id).OrderBy(id => id).ToList() };
+                    }
+
+                    Log($"mode {(_parallel ? "parallel" : "single")}, scenarios: basic{(_delirium ? " + delirium" : "")}{(_osiris ? " + osiris" : "")}");
+                    foreach (BattleSpec b in Battles)
+                    {
+                        GeoSite s = level.Map.AllSites.First(x => x.SiteId == b.SiteId);
+                        Log($"battle {b.Label}: {s.ActiveMission.MissionDef?.name} at site {b.SiteId}, squad {string.Join(", ", b.Squad)} (limb {b.LimbId}, killed {b.KillId}, wounded {b.WoundId})");
+                    }
+                    console.WriteLine("{0}", $"Self-test started. It runs by itself; the report goes to {CoopStateDump.DumpFolder}.");
+
+                    QueueSteps();
+                    _running = true;
+                    GameUtl.GameComponent<PhoenixGame>().Timing.Start(RunStepsCrt(level), CatchAndAbort);
                 }
                 catch (Exception e)
                 {
-                    _phase = Phase.None;
+                    Stop();
                     TFTVLogger.Error(e);
                 }
             }
@@ -137,9 +192,21 @@ namespace TFTV.TFTVCoop
             [ConsoleCommand(Command = "coop_selftest_reset", Description = "Clears a stuck self-test.")]
             public static void CoopSelfTestReset(IConsole console)
             {
-                _phase = Phase.None;
+                Stop();
                 console.WriteLine("{0}", "Self-test state cleared.");
             }
+        }
+
+        private static List<GeoSite> PickSites(GeoLevelController level, List<int> siteIds, int count)
+        {
+            List<GeoSite> withMission = level.Map.AllSites.Where(s => s.ActiveMission != null && !s.ActiveMission.IsCompleted && !s.ActiveMission.IsTemporaryMission).ToList();
+            List<GeoSite> picked = siteIds.Select(id => withMission.FirstOrDefault(s => s.SiteId == id)).Where(s => s != null).ToList();
+            foreach (GeoSite s in withMission.Where(s => s.Type == GeoSiteType.Scavenging).OrderBy(s => s.SiteId))
+            {
+                if (picked.Count >= count) break;
+                if (!picked.Contains(s)) picked.Add(s);
+            }
+            return picked.Count >= count ? picked.Take(count).ToList() : null;
         }
 
         private static UpdateableExceptionAction CatchAndAbort(IUpdateable u, Exception e)
@@ -149,35 +216,82 @@ namespace TFTV.TFTVCoop
             return UpdateableExceptionAction.CatchAndStop;
         }
 
-        private static GeoSite PickSite(GeoLevelController level, int siteId)
+        // ------------------------------------------------------------ the plan
+
+        private static void QueueSteps()
         {
-            IEnumerable<GeoSite> withMission = level.Map.AllSites.Where(s => s.ActiveMission != null && !s.ActiveMission.IsCompleted && !s.ActiveMission.IsTemporaryMission);
-            if (siteId >= 0)
+            _steps.Enqueue(SetupAndForkCrt);
+            if (!_parallel)
             {
-                return withMission.FirstOrDefault(s => s.SiteId == siteId);
+                _steps.Enqueue(level => LaunchCrt(level, _b1));
+                _steps.Enqueue(level => CollectCrt(level, "R1"));
+                _steps.Enqueue(level => DumpCrt(level, "V", "vanilla return"));
+                _steps.Enqueue(LoadForkCrt);
+                _steps.Enqueue(level => ImportCrt(level, "R1", _b1));
+                _steps.Enqueue(level => DumpCrt(level, "I", "import"));
+                _steps.Enqueue(level => ReportCrt(level, "I"));
+                return;
             }
-            return withMission.Where(s => s.Type == GeoSiteType.Scavenging).OrderBy(s => s.SiteId).FirstOrDefault();
+
+            // vanilla reference: both battles one after the other
+            _steps.Enqueue(level => LaunchCrt(level, _b1));
+            _steps.Enqueue(level => CollectCrt(level, "R1"));
+            _steps.Enqueue(level => LaunchCrt(level, _b2));
+            _steps.Enqueue(level => CollectCrt(level, "R2 after R1 (unused)"));
+            _steps.Enqueue(level => DumpCrt(level, "V", "vanilla, both battles"));
+            // the second player's battle, played from the fork point
+            _steps.Enqueue(LoadForkCrt);
+            _steps.Enqueue(level => LaunchCrt(level, _b2));
+            _steps.Enqueue(level => CollectCrt(level, "R2"));
+            // host: both results into the fork point, in both orders
+            _steps.Enqueue(LoadForkCrt);
+            _steps.Enqueue(level => ImportCrt(level, "R1", _b1));
+            _steps.Enqueue(level => ImportCrt(level, "R2", _b2));
+            _steps.Enqueue(level => DumpCrt(level, "I12", "import R1 then R2"));
+            _steps.Enqueue(LoadForkCrt);
+            _steps.Enqueue(level => ImportCrt(level, "R2", _b2));
+            _steps.Enqueue(level => ImportCrt(level, "R1", _b1));
+            _steps.Enqueue(level => DumpCrt(level, "I21", "import R2 then R1"));
+            _steps.Enqueue(level => ReportCrt(level, "I12", "I21"));
         }
 
-        private static IEnumerator<NextUpdate> LaunchCrt(GeoSite site, GeoVehicle vehicle)
+        /// <summary>Runs queued steps until one changes level (launch or load) or the queue is empty.</summary>
+        private static IEnumerator<NextUpdate> RunStepsCrt(GeoLevelController level)
         {
-            PhoenixGame game = GameUtl.GameComponent<PhoenixGame>();
-            GeoLevelController level = site.GeoLevel;
-            GeoMission mission = site.ActiveMission;
-            GeoSquad squad = new GeoSquad(mission.GetDefaultDeploymentSetup(level.PhoenixFaction, vehicle));
+            _waitingForLevel = false;
+            yield return NextUpdate.Seconds(2f); // let the geoscape (and any results screen) settle
+            while (_running && _steps.Count > 0 && !_waitingForLevel)
+            {
+                yield return Timing.Current.Call(_steps.Dequeue()(level));
+            }
+            if (_running && _steps.Count == 0 && !_waitingForLevel)
+            {
+                Stop();
+            }
+        }
 
-            List<GeoCharacter> soldiers = squad.Units.Where(u => u.TemplateDef.IsHuman).OrderBy(u => (int)u.Id).ToList();
-            _limbId = soldiers.Count > 0 ? (int)soldiers[0].Id : 0;
-            _killId = soldiers.Count > 1 ? (int)soldiers[1].Id : 0;
-            _woundId = soldiers.Count > 2 ? (int)soldiers[2].Id : 0;
+        /// <summary>Called at the end of TFTVGeoscape.OnGeoscapeStart.</summary>
+        internal static void OnGeoscapeStart(GeoLevelController level)
+        {
+            if (!_running || !_waitingForLevel || level == null)
+            {
+                return;
+            }
+            _currentBattle = null;
+            GameUtl.GameComponent<PhoenixGame>().Timing.Start(RunStepsCrt(level), CatchAndAbort);
+        }
 
-            // Scenario setup, before the fork point so the vanilla and import campaigns both have it.
+        // ------------------------------------------------------------ steps
+
+        private static IEnumerator<NextUpdate> SetupAndForkCrt(GeoLevelController level)
+        {
             if (_delirium)
             {
-                foreach (GeoCharacter c in soldiers.Where(c => (int)c.Id == _killId || (int)c.Id == _woundId))
+                foreach (int id in Battles.SelectMany(b => new[] { b.KillId, b.WoundId }).Where(id => id > 0))
                 {
+                    GeoCharacter c = Soldier(level, id);
                     c.CharacterStats.Corruption.Set(3);
-                    Log($"setup: {(int)c.Id} {c.DisplayName} Delirium set to 3");
+                    Log($"setup: {id} {c.DisplayName} Delirium set to 3");
                 }
             }
             if (_osiris)
@@ -199,97 +313,138 @@ namespace TFTV.TFTVCoop
                 }
             }
 
-            yield return Timing.Current.Call(game.SaveManager.SaveWithName(_forkName, SerializationComponent.DefaultExtension));
+            yield return Timing.Current.Call(GameUtl.GameComponent<PhoenixGame>().SaveManager.SaveWithName(_forkName, SerializationComponent.DefaultExtension));
             Log($"fork point saved as {_forkName}");
+        }
 
-            Log($"launching with {squad.Units.Count} units: {string.Join(", ", squad.Units.Select(u => $"{(int)u.Id} {u.DisplayName}"))}");
-            _phase = Phase.InBattle;
+        private static GeoCharacter Soldier(GeoLevelController level, int id)
+        {
+            return level.PhoenixFaction.Soldiers.FirstOrDefault(c => (int)c.Id == id) ?? throw new Exception($"soldier {id} not found");
+        }
+
+        private static IEnumerator<NextUpdate> LaunchCrt(GeoLevelController level, BattleSpec battle)
+        {
+            GeoSite site = level.Map.AllSites.FirstOrDefault(s => s.SiteId == battle.SiteId);
+            GeoMission mission = site?.ActiveMission;
+            if (mission == null || mission.IsCompleted)
+            {
+                Abort($"site {battle.SiteId} has no open mission to launch");
+                yield break;
+            }
+            GeoSquad squad = new GeoSquad(mission.GetDefaultDeploymentSetup(battle.Squad.Select(id => Soldier(level, id)).ToList()));
+            Log($"launch {battle.Label}: site {battle.SiteId} with {string.Join(", ", squad.Units.Select(u => $"{(int)u.Id} {u.DisplayName}"))}");
+            _pendingBattle = battle;
+            _waitingForLevel = true;
             mission.Launch(squad);
         }
 
-        // ------------------------------------------------------------ 2. battle: scripted damage, then win
+        private static IEnumerator<NextUpdate> CollectCrt(GeoLevelController level, string label)
+        {
+            string path = CoopMissionTransfer.LastExportPath;
+            if (path == null || !File.Exists(path) || _results.ContainsValue(path))
+            {
+                Abort($"no new exported result after battle {label}");
+                yield break;
+            }
+            _results[label] = path;
+            Log($"result {label}: {Path.GetFileName(path)}");
+        }
 
-        /// <summary>Called from TFTVTactical.OnTacticalStart.</summary>
+        private static IEnumerator<NextUpdate> LoadForkCrt(GeoLevelController level)
+        {
+            PhoenixGame game = GameUtl.GameComponent<PhoenixGame>();
+            PPSavegameMetaData fork = game.SaveManager.GetSaves().OfType<PPSavegameMetaData>().FirstOrDefault(s => s.Name == _forkName);
+            if (fork == null)
+            {
+                Abort($"fork save {_forkName} not found");
+                yield break;
+            }
+            Log($"loading fork point {_forkName}");
+            _waitingForLevel = true;
+            game.Timing.Start(game.SaveManager.LoadGame(fork), CatchAndAbort);
+        }
+
+        private static IEnumerator<NextUpdate> ImportCrt(GeoLevelController level, string label, BattleSpec battle)
+        {
+            Log($"import {label} into site {battle.SiteId}");
+            yield return Timing.Current.Call(CoopMissionTransfer.ImportCrt(_results[label], battle.SiteId, keepFiles: true));
+            if (!CoopMissionTransfer.LastImportSucceeded)
+            {
+                Abort($"import of {label} did not complete (see the [Coop] lines in TFTV.log)");
+                yield break;
+            }
+            yield return NextUpdate.Seconds(1f);
+        }
+
+        private static IEnumerator<NextUpdate> DumpCrt(GeoLevelController level, string name, string what)
+        {
+            yield return NextUpdate.Seconds(1f);
+            CheckGeoscape(name, level);
+            CoopStateDump.Write(level, $"selftest_{_stamp}_{name}");
+            Log($"dumped {name} ({what})");
+        }
+
+        private static IEnumerator<NextUpdate> ReportCrt(GeoLevelController level, params string[] imports)
+        {
+            WriteReport(imports);
+            Stop();
+            yield break;
+        }
+
+        // ------------------------------------------------------------ battle: scripted damage, then win
+
+        /// <summary>Called from TFTVTactical.OnTacticalStart (may run twice per level).</summary>
         internal static void OnTacticalStart(TacticalLevelController controller)
         {
-            // OnTacticalStart can run twice (TFTV's deployment phase defers it); script the battle once.
-            if (_phase != Phase.InBattle || controller == null)
+            if (!_running || _pendingBattle == null || controller == null)
             {
                 return;
             }
-            _phase = Phase.BattleScripted;
-            GameUtl.GameComponent<PhoenixGame>().Timing.Start(BattleCrt(controller), CatchAndAbort);
+            _currentBattle = _pendingBattle;
+            _pendingBattle = null;
+            GameUtl.GameComponent<PhoenixGame>().Timing.Start(BattleCrt(controller, _currentBattle), CatchAndAbort);
         }
 
-        private static IEnumerator<NextUpdate> BattleCrt(TacticalLevelController controller)
+        private static IEnumerator<NextUpdate> BattleCrt(TacticalLevelController controller, BattleSpec battle)
         {
             // let the level settle (deployment, first-turn TFTV work)
             yield return NextUpdate.Seconds(3f);
 
             List<TacticalActor> soldiers = controller.GetFactionByCommandName("PX").TacticalActors
                 .Where(a => a.IsAlive && (int)a.GeoUnitId > 0 && !a.HasGameTag(TFTVMain.Shared.SharedGameTags.VehicleTag))
-                .OrderBy(a => (int)a.GeoUnitId)
                 .ToList();
-            Log($"battle: {soldiers.Count} soldiers on the map");
+            Log($"battle {battle.Label}: {soldiers.Count} soldiers on the map");
 
-            TacticalActor limb = soldiers.FirstOrDefault(a => (int)a.GeoUnitId == _limbId);
-            TacticalActor kill = soldiers.FirstOrDefault(a => (int)a.GeoUnitId == _killId);
-            TacticalActor wound = soldiers.FirstOrDefault(a => (int)a.GeoUnitId == _woundId);
+            TacticalActor limb = soldiers.FirstOrDefault(a => (int)a.GeoUnitId == battle.LimbId);
+            TacticalActor kill = soldiers.FirstOrDefault(a => (int)a.GeoUnitId == battle.KillId);
+            TacticalActor wound = soldiers.FirstOrDefault(a => (int)a.GeoUnitId == battle.WoundId);
             if (kill != null)
             {
-                Log($"battle: {(int)kill.GeoUnitId} {kill.DisplayName} has Delirium {kill.CharacterStats.Corruption.IntValue} in battle");
+                Log($"battle {battle.Label}: {(int)kill.GeoUnitId} {kill.DisplayName} has Delirium {kill.CharacterStats.Corruption.IntValue} in battle");
             }
 
-            if (limb != null)
-            {
-                BreakLimb(limb);
-            }
-            if (kill != null)
-            {
-                Damage(kill, kill.Health + 1000f, "killed");
-            }
-            if (wound != null)
-            {
-                Damage(wound, 20f, "wounded (20 damage)");
-            }
+            if (limb != null) BreakLimb(battle, limb);
+            if (kill != null) Damage(battle, kill, kill.Health + 1000f, "killed");
+            if (wound != null) Damage(battle, wound, 20f, "wounded (20 damage)");
 
             yield return NextUpdate.Seconds(1f);
-            if (_delirium) Check("in battle", "dead soldier recorded in DeadSoldiersDelirium", TFTVRevenant.DeadSoldiersDelirium.ContainsKey(_killId));
-            if (_osiris) Check("in battle", "dead soldier recorded in ProjectOsirisStats", TFTVRevenant.TFTVRevenantResearch.ProjectOsirisStats.ContainsKey(_killId));
+            if (_delirium) Check($"battle {battle.Label}", $"{battle.KillId} in DeadSoldiersDelirium", TFTVRevenant.DeadSoldiersDelirium.ContainsKey(battle.KillId));
+            if (_osiris) Check($"battle {battle.Label}", $"{battle.KillId} in ProjectOsirisStats", TFTVRevenant.TFTVRevenantResearch.ProjectOsirisStats.ContainsKey(battle.KillId));
 
             yield return NextUpdate.Seconds(1f);
-            Log("battle: win");
+            Log($"battle {battle.Label}: win");
             TacticalLevelController.WinGame(null);
 
             // Press "Return to Geoscape" on the battle summary (TacticalView.GoToGeoscape, the button's handler).
             yield return NextUpdate.Seconds(5f);
-            if (_phase == Phase.BattleScripted && controller != null && controller.IsGameOver && controller.View != null)
+            if (_running && _currentBattle == battle && controller != null && controller.IsGameOver && controller.View != null)
             {
-                Log("battle: return to geoscape");
+                Log($"battle {battle.Label}: return to geoscape");
                 AccessTools.Method(typeof(TacticalView), "GoToGeoscape").Invoke(controller.View, null);
             }
         }
 
-        private static void Check(string when, string what, bool ok)
-        {
-            Log($"check ({when}): {what}: {(ok ? "yes" : "NO")}");
-        }
-
-        /// <summary>Scenario checks on the geoscape, so a clean diff can't come from the scenario silently not happening.</summary>
-        private static void CheckGeoscape(string when, GeoLevelController level)
-        {
-            if (_delirium)
-            {
-                Check(when, $"DeadSoldiersDelirium has {_killId}", TFTVRevenant.DeadSoldiersDelirium.ContainsKey(_killId));
-            }
-            if (_osiris)
-            {
-                Check(when, $"ProjectOsirisStats has {_killId}", TFTVRevenant.TFTVRevenantResearch.ProjectOsirisStats.ContainsKey(_killId));
-                Check(when, $"skill-point refund for {_killId} deferred for Osiris", TFTVExperienceDistribution.PendingDeathSkillPointRefunds.ContainsKey(_killId));
-            }
-        }
-
-        private static void BreakLimb(TacticalActor actor)
+        private static void BreakLimb(BattleSpec battle, TacticalActor actor)
         {
             string[] preferred = { "RightArm", "LeftArm", "Legs", "Head" };
             ItemSlot slot = preferred
@@ -297,7 +452,7 @@ namespace TFTV.TFTVCoop
                 .FirstOrDefault(s => s != null && s.GetHealth() != null && s.GetHealth() > 0f);
             if (slot == null)
             {
-                Log($"battle: {actor.DisplayName} has no breakable limb slot");
+                Log($"battle {battle.Label}: {actor.DisplayName} has no breakable limb slot");
                 return;
             }
 
@@ -316,85 +471,44 @@ namespace TFTV.TFTVCoop
             }
             float damage = slot.GetHealth() + 1f;
             receiver?.ApplyDamage(new DamageResult { ArmorDamage = 0f, HealthDamage = damage, ImpactForce = Vector3.up * 200f, DamageOrigin = actor.Pos, Source = actor });
-            Log($"battle: {(int)actor.GeoUnitId} {actor.DisplayName}: {slot.GetSlotName()} hit for {damage:0} (limb health now {(float)slot.GetHealth():0}, actor health {(float)actor.Health:0})");
+            Log($"battle {battle.Label}: {(int)actor.GeoUnitId} {actor.DisplayName}: {slot.GetSlotName()} hit for {damage:0} (limb health now {(float)slot.GetHealth():0}, actor health {(float)actor.Health:0})");
         }
 
-        private static void Damage(TacticalActor actor, float amount, string what)
+        private static void Damage(BattleSpec battle, TacticalActor actor, float amount, string what)
         {
             ((IDamageReceiver)actor).ApplyDamage(new DamageResult { ArmorDamage = 0f, HealthDamage = amount, ImpactForce = Vector3.up * 200f, DamageOrigin = actor.Pos, Source = actor });
-            Log($"battle: {(int)actor.GeoUnitId} {actor.DisplayName}: {what} (health now {(float)actor.Health:0}, alive {actor.IsAlive})");
+            Log($"battle {battle.Label}: {(int)actor.GeoUnitId} {actor.DisplayName}: {what} (health now {(float)actor.Health:0}, alive {actor.IsAlive})");
         }
 
-        // ------------------------------------------------------------ 3./4. geoscape: dump V, load fork, import, dump I
+        // ------------------------------------------------------------ checks
 
-        /// <summary>Called at the end of TFTVGeoscape.OnGeoscapeStart.</summary>
-        internal static void OnGeoscapeStart(GeoLevelController level)
+        private static void Check(string when, string what, bool ok)
         {
-            if (level == null)
-            {
-                return;
-            }
-            if (_phase == Phase.BattleScripted)
-            {
-                GameUtl.GameComponent<PhoenixGame>().Timing.Start(AfterVanillaReturnCrt(level), CatchAndAbort);
-            }
-            else if (_phase == Phase.LoadingFork)
-            {
-                GameUtl.GameComponent<PhoenixGame>().Timing.Start(AfterForkLoadedCrt(level), CatchAndAbort);
-            }
+            Log($"check ({when}): {what}: {(ok ? "yes" : "NO")}");
         }
 
-        private static IEnumerator<NextUpdate> AfterVanillaReturnCrt(GeoLevelController level)
+        /// <summary>Scenario checks on the geoscape, so a clean diff can't come from a scenario silently not happening.</summary>
+        private static void CheckGeoscape(string when, GeoLevelController level)
         {
-            yield return NextUpdate.Seconds(1f);
-
-            _resultPath = CoopMissionTransfer.LastExportPath;
-            if (_resultPath == null || !File.Exists(_resultPath))
+            PhoenixStatistics stats = GameUtl.GameComponent<PhoenixStatisticsManager>().CurrentGameStats;
+            foreach (int id in Battles.Select(b => b.KillId).Where(id => id > 0))
             {
-                Abort("no exported result found after the battle");
-                yield break;
+                Check(when, $"{id} dead in campaign statistics", stats.DeadSoldiers.Keys.Any(k => (int)k == id) && !stats.LivingSoldiers.Keys.Any(k => (int)k == id));
+                if (_delirium)
+                {
+                    Check(when, $"{id} in DeadSoldiersDelirium", TFTVRevenant.DeadSoldiersDelirium.ContainsKey(id));
+                }
+                if (_osiris)
+                {
+                    Check(when, $"{id} in ProjectOsirisStats", TFTVRevenant.TFTVRevenantResearch.ProjectOsirisStats.ContainsKey(id));
+                    Check(when, $"{id} skill-point refund deferred for Osiris", TFTVExperienceDistribution.PendingDeathSkillPointRefunds.ContainsKey(id));
+                }
             }
-            Log($"vanilla return: result exported to {Path.GetFileName(_resultPath)}");
-            CheckGeoscape("vanilla return", level);
-            CoopStateDump.Write(level, $"selftest_{_stamp}_V");
-            Log("vanilla return: dumped V");
-
-            PhoenixGame game = GameUtl.GameComponent<PhoenixGame>();
-            PPSavegameMetaData fork = game.SaveManager.GetSaves().OfType<PPSavegameMetaData>().FirstOrDefault(s => s.Name == _forkName);
-            if (fork == null)
-            {
-                Abort($"fork save {_forkName} not found");
-                yield break;
-            }
-            Log($"loading fork point {_forkName}");
-            _phase = Phase.LoadingFork;
-            game.Timing.Start(game.SaveManager.LoadGame(fork), CatchAndAbort);
         }
 
-        private static IEnumerator<NextUpdate> AfterForkLoadedCrt(GeoLevelController level)
-        {
-            _phase = Phase.None;
-            yield return NextUpdate.Seconds(1f);
+        // ------------------------------------------------------------ report
 
-            Log("fork loaded: importing");
-            yield return Timing.Current.Call(CoopMissionTransfer.ImportCrt(_resultPath, _siteId));
-            if (!CoopMissionTransfer.LastImportSucceeded)
-            {
-                Abort("coop_import did not complete (see the [Coop] lines in TFTV.log)");
-                yield break;
-            }
-
-            yield return NextUpdate.Seconds(1f);
-            CheckGeoscape("import", level);
-            CoopStateDump.Write(level, $"selftest_{_stamp}_I");
-            Log("import: dumped I");
-
-            WriteReport(Path.Combine(CoopStateDump.DumpFolder, $"selftest_{_stamp}_V.txt"), Path.Combine(CoopStateDump.DumpFolder, $"selftest_{_stamp}_I.txt"));
-        }
-
-        // ------------------------------------------------------------ 5. report
-
-        private static void WriteReport(string vPath, string iPath)
+        private static void WriteReport(params string[] imports)
         {
             try
             {
@@ -404,36 +518,16 @@ namespace TFTV.TFTVCoop
                 sb.AppendLine("== steps");
                 _log.ForEach(l => sb.AppendLine(l));
 
-                if (vPath != null && iPath != null && File.Exists(vPath) && File.Exists(iPath))
+                int failedChecks = _log.Count(l => l.StartsWith("check") && l.EndsWith(": NO"));
+                sb.AppendLine();
+                sb.AppendLine(failedChecks == 0 ? "== checks: all passed" : $"== checks: {failedChecks} FAILED");
+
+                string vPath = Path.Combine(CoopStateDump.DumpFolder, $"selftest_{_stamp}_V.txt");
+                foreach (string import in imports)
                 {
-                    List<string> v = File.ReadAllLines(vPath).Skip(1).ToList(); // first line is the dump header
-                    List<string> i = File.ReadAllLines(iPath).Skip(1).ToList();
                     sb.AppendLine();
-                    sb.AppendLine("== differences (V = vanilla return, I = coop_import)");
-                    int differences = 0;
-                    if (v.Count == i.Count)
-                    {
-                        string section = "";
-                        string character = "";
-                        for (int n = 0; n < v.Count; n++)
-                        {
-                            if (v[n].StartsWith("== ")) section = v[n];
-                            if (v[n].StartsWith("[")) character = v[n];
-                            if (v[n] != i[n])
-                            {
-                                differences++;
-                                sb.AppendLine($"{section} {(section == "== characters" ? character : "")}");
-                                sb.AppendLine($"  V: {v[n]}");
-                                sb.AppendLine($"  I: {i[n]}");
-                            }
-                        }
-                    }
-                    else
-                    {
-                        foreach (string line in v.Except(i)) { differences++; sb.AppendLine($"  only V: {line}"); }
-                        foreach (string line in i.Except(v)) { differences++; sb.AppendLine($"  only I: {line}"); }
-                    }
-                    sb.AppendLine(differences == 0 ? "none: V and I are identical" : $"{differences} differing line(s)");
+                    sb.AppendLine($"== differences, V (vanilla) vs {import}");
+                    sb.AppendLine(Diff(vPath, Path.Combine(CoopStateDump.DumpFolder, $"selftest_{_stamp}_{import}.txt")));
                 }
 
                 Directory.CreateDirectory(CoopStateDump.DumpFolder);
@@ -445,6 +539,42 @@ namespace TFTV.TFTVCoop
             {
                 TFTVLogger.Error(e);
             }
+        }
+
+        private static string Diff(string vPath, string iPath)
+        {
+            if (!File.Exists(vPath) || !File.Exists(iPath))
+            {
+                return "missing dump";
+            }
+            List<string> v = File.ReadAllLines(vPath).Skip(1).ToList(); // first line is the dump header
+            List<string> i = File.ReadAllLines(iPath).Skip(1).ToList();
+            StringBuilder sb = new StringBuilder();
+            int differences = 0;
+            if (v.Count == i.Count)
+            {
+                string section = "";
+                string character = "";
+                for (int n = 0; n < v.Count; n++)
+                {
+                    if (v[n].StartsWith("== ")) section = v[n];
+                    if (v[n].StartsWith("[")) character = v[n];
+                    if (v[n] != i[n])
+                    {
+                        differences++;
+                        sb.AppendLine($"{section} {(section == "== characters" ? character : "")}");
+                        sb.AppendLine($"  V: {v[n]}");
+                        sb.AppendLine($"  I: {i[n]}");
+                    }
+                }
+            }
+            else
+            {
+                foreach (string line in v.Except(i)) { differences++; sb.AppendLine($"  only V: {line}"); }
+                foreach (string line in i.Except(v)) { differences++; sb.AppendLine($"  only I: {line}"); }
+            }
+            sb.Append(differences == 0 ? "none: identical" : $"{differences} differing line(s)");
+            return sb.ToString();
         }
     }
 }

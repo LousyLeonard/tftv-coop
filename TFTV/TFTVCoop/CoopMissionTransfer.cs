@@ -55,6 +55,8 @@ namespace TFTV.TFTVCoop
             public string PhoenixState;
             public List<int> PhoenixUnitIds = new List<int>();
             public string ExportedAtUtc;
+            // Shared statistics counters at the start of the battle (CoopStatsMerge), so the host can add the battle's change.
+            public Dictionary<string, int> StatsBase;
 
             // TFTV state that reaches the geoscape outside TacMissionResult (see docs/stage1-mission-results.md).
             // TFTVStamina.charactersWithDisabledBodyParts for this squad: broken limbs -> stamina 0 on the geoscape.
@@ -176,6 +178,7 @@ namespace TFTV.TFTVCoop
             ResultSidecar sidecar = new ResultSidecar
             {
                 MissionType = missionTypeName,
+                StatsBase = CoopStatsMerge.StatsBase,
                 MissionId = tacGameResult.Result.MissionId.ToString(),
                 EndedAtTurn = tacGameResult.Result.EndedAtTurn,
                 PhoenixState = phoenix?.State.ToString(),
@@ -220,9 +223,10 @@ namespace TFTV.TFTVCoop
             File.WriteAllText(Path.Combine(CoopFolder, baseName + ".json"), JsonConvert.SerializeObject(sidecar, Formatting.Indented));
 
             LastExportPath = resultPath;
+            CoopStatsMerge.OnBattleExported();
             TFTVLogger.Always($"[Coop] exported {missionTypeName} ({sidecar.PhoenixState}, turn {sidecar.EndedAtTurn}, {runtimeDefs.Count} runtime defs, " +
                 $"{sidecar.DisabledBodyParts.Count} with broken limbs, {sidecar.DeadSoldiersDelirium.Count} dead with Delirium, " +
-                $"{sidecar.ProjectOsirisStats.Count} Osiris candidates) to {resultPath}");
+                $"{sidecar.ProjectOsirisStats.Count} Osiris candidates, battle-start statistics {(sidecar.StatsBase != null ? "yes" : "MISSING")}) to {resultPath}");
         }
 
         // ---------------------------------------------------------------- import
@@ -268,7 +272,7 @@ namespace TFTV.TFTVCoop
 
         internal static bool LastImportSucceeded { get; private set; }
 
-        internal static IEnumerator<NextUpdate> ImportCrt(string path, int siteId)
+        internal static IEnumerator<NextUpdate> ImportCrt(string path, int siteId, bool keepFiles = false)
         {
             LastImportSucceeded = false;
             GeoLevelController level = GameUtl.CurrentLevel()?.GetComponent<GeoLevelController>();
@@ -351,6 +355,9 @@ namespace TFTV.TFTVCoop
                 yield break;
             }
 
+            // A mission this campaign launched itself (a delegated mission) still holds its squad; one imported into a save
+            // from before the launch does not, and needs the launch's statistics bookkeeping too.
+            bool launchedHere = AccessTools.Field(typeof(GeoMission), "_squad").GetValue(mission) != null;
             AccessTools.Field(typeof(GeoMission), "_squad").SetValue(mission, new GeoSquad(units));
 
             // TFTV state that vanilla has in memory before Complete: Delirium of the soldiers who died in the battle.
@@ -379,11 +386,15 @@ namespace TFTV.TFTVCoop
             }
 
             // Vanilla order on return from a battle (GeoLevelController level start): statistics, autosave, Complete.
+            // Vanilla replaces the statistics with the battle's copy; this campaign may have moved on or taken other
+            // results since the launch, so merge the battle's changes instead (CoopStatsMerge).
             PhoenixStatisticsManager stats = GameUtl.GameComponent<PhoenixStatisticsManager>();
-            if (result.Statistics != null)
+            if (!launchedHere)
             {
-                stats.SetStatistics(result.Statistics);
+                CoopStatsMerge.ApplyLaunchBookkeeping(stats, mission);
             }
+            string merged = CoopStatsMerge.Merge(stats.CurrentGameStats, result.Statistics, sidecar?.StatsBase, new HashSet<int>(units.Select(u => (int)u.Id)));
+            TFTVLogger.Always($"[Coop] statistics: {merged}{(launchedHere ? "" : " (launch bookkeeping applied)")}");
             stats.RecalculateAlienBases(level.AlienFaction);
 
             PhoenixGame game = GameUtl.GameComponent<PhoenixGame>();
@@ -418,10 +429,13 @@ namespace TFTV.TFTVCoop
                 CompletedMissionResult = result
             });
 
-            File.Move(path, path + ImportedSuffix);
-            if (File.Exists(sidecarPath))
+            if (!keepFiles)
             {
-                File.Move(sidecarPath, sidecarPath + ImportedSuffix);
+                File.Move(path, path + ImportedSuffix);
+                if (File.Exists(sidecarPath))
+                {
+                    File.Move(sidecarPath, sidecarPath + ImportedSuffix);
+                }
             }
 
             Report($"imported {Path.GetFileName(path)}");

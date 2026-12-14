@@ -49,6 +49,14 @@ Soldier identity / customisation:
 
 ## Design
 
+### Rule: every mission type
+Anything built for delegating missions (hand-off, import, freeze, merge, tests) must work for every mission type the game has, story missions especially, not a convenient subset. A design that only covers some types needs Lawrence's explicit approval before it is built, and each approved exception is listed here with its reason. When a type looks hard, find a way to make it work, or explain the problem and ask; don't quietly leave it out.
+
+Mission types (`GeoMission` subclasses): scavenging, ambush, ancient site, story (`GeoCustomMission`), infestation cleanse, Phoenix base infestation, Phoenix base defence, haven defence, alien base, alien base assault, sabotage, steal aircraft, steal research, steal resources. All launch through `GeoLevelController.LaunchTacticalGameCrt`.
+
+Approved exceptions:
+- **Tutorial missions** (mission type name contains "Tutorial") must not be delegated: the host plays them. Approved 2026-12-12. TFTV disables saving in them and the result export already skips them.
+
 ### Save lock + launcher
 - **Lock store**: atomic compare-and-set is required (a sync folder cannot provide it). Options: small ASP.NET minimal API, or a private GitHub repo where pushing the lock commit is the lock (non-fast-forward push = lock taken). Lease with expiry and a manual break.
 - **Launcher (C#, .NET 10)**: acquire lock → verify game build + TFTV version + mod list against a pinned manifest → copy campaign save into the player's Steam save folder → start the game → on exit, upload newest `.zsav` → release lock, advance turn queue, post a Discord webhook.

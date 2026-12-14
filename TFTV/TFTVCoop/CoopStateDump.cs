@@ -227,16 +227,36 @@ namespace TFTV.TFTVCoop
 
         private static void DumpStatistics(StringBuilder sb)
         {
-            object stats = GameUtl.GameComponent<PhoenixStatisticsManager>()?.GetStatistics();
+            PhoenixStatistics stats = GameUtl.GameComponent<PhoenixStatisticsManager>()?.CurrentGameStats;
             if (stats == null)
             {
                 return;
             }
-            foreach (System.Reflection.FieldInfo f in stats.GetType().GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).OrderBy(f => f.Name))
+            Line(sb, $"GameWon {stats.GameWon}");
+            foreach (MissionStat m in stats.Missions.Values.OrderBy(m => m.MissionDef?.name))
             {
-                object value = f.GetValue(stats);
-                string text = value is System.Collections.ICollection col && !(value is string) ? $"count {col.Count}" : value?.ToString();
-                Line(sb, $"{f.Name} {text}");
+                Line(sb, $"mission {m.MissionDef?.name} total {m.Total}");
+            }
+            foreach (System.Reflection.FieldInfo f in typeof(GeoscapeStats).GetFields().Where(f => f.FieldType == typeof(int)).OrderBy(f => f.Name))
+            {
+                Line(sb, $"geoscape {f.Name} {f.GetValue(stats.GeoscapeStats)}");
+            }
+            foreach (FactionStats faction in stats.GeoscapeStats.FactionStatsList.OrderBy(f => f.FactionDef?.name))
+            {
+                Line(sb, $"faction {faction.FactionDef?.name} havens {faction.SurvivingHavens}/{faction.DestroyedHavens} population {faction.SurvivingPopulation} relations {faction.RelationsWithPhoenix} " +
+                    $"kills {string.Join(", ", faction.KilledByPhoenix.OrderBy(k => k.Class?.name).Select(k => $"{k.Class?.name}x{k.KillCount}"))}");
+            }
+            foreach (GroundVehicleStat v in stats.GeoscapeStats.GroundVehicles.OrderBy(v => (int)v.GeoUnitId))
+            {
+                Line(sb, $"vehicle {(int)v.GeoUnitId} {v.Class?.name} dead {v.DeathDetails != null}");
+            }
+            foreach (KeyValuePair<GeoTacUnitId, SoldierStats> kv in stats.LivingSoldiers.Select(kv => kv).Concat(stats.DeadSoldiers).OrderBy(kv => (int)kv.Key))
+            {
+                SoldierStats s = kv.Value;
+                string state = stats.DeadSoldiers.ContainsKey(kv.Key) ? (stats.LivingSoldiers.ContainsKey(kv.Key) ? "LIVING+DEAD" : "dead") : "living";
+                Line(sb, $"soldier {(int)kv.Key} {s.Name} {state} level {s.Level} xp {s.CurrentXP} missions {s.MissionsParticipated} wounded {s.TimedWounded} " +
+                    $"kills {s.EnemiesKilled.Sum(k => k.KillCount)} abilities {s.AbilitiesUsed.Count} items {s.ItemsUsed.Count} " +
+                    $"classes {string.Join("/", s.ClassesSpecialized.Select(c => c?.name))} death {(s.DeathCause != null ? "yes" : "no")}");
             }
         }
 

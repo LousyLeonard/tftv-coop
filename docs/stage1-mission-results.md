@@ -100,7 +100,7 @@ The game already makes a better fork point. `GeoLevelController.LaunchTacticalGa
 - TFTV's launch-time values (capture drones, infested-haven population) recorded;
 - `GeoLevelInstanceData.MissionToComplete` pointing at it.
 
-Loading that autosave without a result takes vanilla's "no result" branch (~716). It keeps the mission on its site, **cancels temporary missions**, and clears `_missionToComplete`. This is what happens when you load the autosave after a crash mid-battle.
+Loading that autosave without a result takes vanilla's "no result" branch (~716). It keeps the mission on its site, **cancels temporary missions**, and clears `_missionToComplete`. "Temporary" is `GeoMission.IsTemporaryMission`, true for exactly four types, all raids the player starts on a faction haven: `GeoSabotageZoneMission`, `GeoStealAircraftMission`, `GeoStealResearchMission` and `GeoStealResourcesFromHavenMission`. With Festering Skies on, the same branch also removes Behemoth missions. Site missions and story missions (the two kinds tested so far) are not affected. This is what happens when you load the autosave after a crash mid-battle.
 
 **Proposed host flow:**
 1. The host launches mission A normally, whatever its type: story event choice, temporary mission, ordinary site mission. The game autosaves; the mod copies that autosave aside as the fork point and writes a ticket: result `MissionId` ↔ site ID, mission type and squad unit IDs.
@@ -126,7 +126,7 @@ Loading that autosave without a result takes vanilla's "no result" branch (~716)
 
 **Comparison (2026-12-12):** vanilla return (V) against import (I) of the same Dreamers Awaken battle, using the dumps below. All 128 lines match except one: Sophia Brown's stamina, **0/40 in V and 36/40 in I**. In the battle her head was disabled (`TFTV.log`: "Sophia Brown has a disabled Head"). On the vanilla path, TFTV's broken-limb state (`TFTVStamina.charactersWithDisabledBodyParts`) survives to the geoscape and `CheckBrokenLimbs` in `OnGeoscapeStart` sets her stamina to 0. The import doesn't carry that state, so she keeps 40 minus the normal mission cost. This is the gap the "Must export" table predicted. XP, levels, skill points, health, items, storage, resources, research, diplomacy, missions, event variables and statistics are identical.
 
-### Automated self-test: `coop_selftest [siteId]`
+### Automated self-test: `coop_selftest [basic|delirium|osiris|all] [parallel] [siteId [siteId2]]`
 
 `TFTV/TFTVCoop/CoopSelfTest.cs` runs the whole comparison with no player input:
 1. Saves a fork point (`coop_fork_<stamp>`).
@@ -148,6 +148,31 @@ The setup changes the campaign in memory and in the fork save. Your own saves ar
 `coop_selftest_reset` clears a stuck run. It only works for missions that exist on their site before launch, because the fork point is a save made before launch.
 
 The export now also carries TFTV's broken limbs (`charactersWithDisabledBodyParts`, applied after `Complete` with `TFTVStamina.CheckBrokenLimbs`) and dead soldiers' Delirium (`DeadSoldiersDelirium`, merged before `Complete`), Project Osiris stats of the dead (`ProjectOsirisStats`) and the squad's `SlugOGStrength` (both merged before `Complete`, since TFTV's death refund reads them). After `Complete` the import also runs `CheckRevenantResearchRequirements` and `RunProjectOsiris`, as `OnGeoscapeStart` does on a vanilla return.
+
+### Change-based statistics merge (`CoopStatsMerge.cs`)
+
+A result carries the whole campaign statistics block (`TacMissionResult.Statistics`, a `PhoenixStatistics`), and vanilla's return replaces the campaign's block with it (`PhoenixStatisticsManager.SetStatistics`). That block was copied at launch, so with two delegated missions the second import would wipe the first, and any statistics the host gained since the launch would be lost.
+
+Everything else a result applies is either the squad's own (health, items, XP, TFTV per-soldier state) or added on top (skill points, evolution, rewards), so statistics are the one shared value that needed merging. The import now keeps the host's block and takes from the battle:
+- **The squad's entries**, which replace the host's: `SoldierStats` for each squad member (moved from living to dead if they died), death details of squad ground vehicles, `GameWon`.
+- **The change in shared counters**, added to the host's: shots fired, explosives fired, healings used, and kills per faction and enemy class. The change is the value at the end minus the value at the start of the battle. The start values are captured when the battle starts and kept in TFTV's tactical save data (`TFTVTacInstanceData.CoopStatsBase`), so a battle that is saved and resumed still has them. They travel in the sidecar as `StatsBase`.
+- **Launch bookkeeping**, only when the mission wasn't launched in this campaign (an import into a save from before the launch): `OnStartMission`, which counts the mission.
+
+The list of what a battle changes comes from `PhoenixStatisticsManager`'s tactical handlers (`OnActorKilled`, `ActivateAbility`, `ActorWounded`, `OnGameOver`).
+
+The state dump's statistics section now lists every soldier's statistics, mission counts, the numeric geoscape counters, faction kills and ground vehicles.
+
+### Parallel self-test: `coop_selftest parallel [siteId siteId2]`
+
+Splits the soldiers on one aircraft into two squads (at least 4 soldiers) for two missions, and builds:
+- **V**: the fork point, battle 1, then battle 2, played one after the other (the vanilla reference);
+- **R2**: battle 2 played again from the fork point, as a second player would;
+- **I12**: the fork point, import R1, import R2;
+- **I21**: the fork point, import R2, import R1.
+
+The report compares V with I12 and with I21, and runs the scenario checks plus "dead in campaign statistics" on every dump. Battles are scripted as before (limb, death, wound per squad), so battle 2 plays out the same whether it starts from the fork point or after battle 1. Three battles in all; it takes a few minutes.
+
+Not covered: health recovery while a delegated squad is away. Absolute health in a result is correct as long as the host doesn't let the squad recover while it's away, which is the plan for the delegated-mission freeze.
 
 ### Comparing two campaigns with a state dump
 

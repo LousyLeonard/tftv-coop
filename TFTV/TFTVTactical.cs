@@ -46,6 +46,7 @@ namespace TFTV
         public bool AutomataResearched;
         public List<string> HopliteKillList;
         public Dictionary<float, float> ConsolePositionsInBaseDefense;
+        public Dictionary<string, int> CoopStatsBase; // tftv-coop: shared statistics counters at battle start (TFTVCoop/CoopStatsMerge)
         public Dictionary<int, int> CyclopsMolecularTargeting;
         public int DeployedAircraftCaptureCapacity;
         public bool ContainmentFacilityPresent;
@@ -190,6 +191,8 @@ namespace TFTV
             /// Tactical level controller is accessible at any time.
             TacticalLevelController tacController = Controller;
 
+            TFTVCoop.CoopStatsMerge.OnTacticalStart(tacController);
+
             // Runs again from the deployment phase's release, once the held-back factions have spawned.
             if (TFTVPlayerDeploymentPhase.TryDeferTacticalStart(this, tacController))
             {
@@ -294,6 +297,7 @@ namespace TFTV
 
                 TFTVTacInstanceData data = (TFTVTacInstanceData)instanceData;
                 TFTVStamina.charactersWithDisabledBodyParts = data.charactersWithBrokenLimbs;
+                TFTVCoop.CoopStatsMerge.OnTacticalSaveLoaded(data.CoopStatsBase);
                 TFTVVoidOmens.VoidOmensCheck = data.VoidOmensCheck;
                 TFTVTouchedByTheVoid.TBTVVariable = data.TBTVVariable;
                 TFTVTouchedByTheVoid.UmbraResearched = data.UmbraResearched;
@@ -436,6 +440,7 @@ namespace TFTV
             return new TFTVTacInstanceData()
             {
                 charactersWithBrokenLimbs = TFTVStamina.charactersWithDisabledBodyParts,
+                CoopStatsBase = TFTVCoop.CoopStatsMerge.StatsBase,
                 VoidOmensCheck = TFTVVoidOmens.VoidOmensCheck,
                 TBTVVariable = TFTVTouchedByTheVoid.TBTVVariable,
                 UmbraResearched = TFTVTouchedByTheVoid.UmbraResearched,
