@@ -31,7 +31,7 @@ namespace TFTV.TFTVCoop
     /// - campaign holder: results arriving in inbox\results are announced like a geoscape event (time pauses,
     ///   "A Battle Report has arrived. Debrief now?"); a REPORTS button on the geoscape keeps any put off for later;
     /// - player: a ticket arriving in inbox\tickets is offered on the main menu ("play it now?").
-    /// coop_deliver stands in for the launcher on one machine: it moves outbox to inbox.
+    /// CoopSync moves them through the campaign repo; coop_deliver stands in for it on one machine (outbox to inbox).
     /// </summary>
     internal static class CoopBattleReports
     {
@@ -299,7 +299,8 @@ namespace TFTV.TFTVCoop
                         localize.enabled = false;
                     }
                     _label = clone.GetComponentsInChildren<Text>(true).FirstOrDefault(t => t.gameObject.activeSelf);
-                    // the menu stays open while tickets arrive (launcher, coop_deliver): check every couple of seconds
+                    _settingsButton = MenuButton("CoopSettingsButton", SettingsLabel, clone.transform.GetSiblingIndex() + 1, () => CoopSettingsScreen.Open(_loadGame));
+                    // the menu stays open while tickets arrive (sync, coop_deliver): check every couple of seconds
                     _loadGame.transform.parent.gameObject.AddComponent<MenuWatcher>();
                     TFTVLogger.Always("[Coop] LOAD COOP GAME button created");
                 }
@@ -317,17 +318,52 @@ namespace TFTV.TFTVCoop
                 {
                     _button.gameObject.SetActive(true); // always offered; the list is empty when nothing waits
                 }
-                // coop games come through the launcher: without it the option is greyed out and does nothing
-                bool launcher = CoopSync.LauncherRunning(CoopSync.Read());
-                if (_button.IsInteractable() != launcher)
-                {
-                    _button.SetInteractable(launcher);
-                }
+                // coop games come through the campaign repo: until coop is set up the option is dimmed and opens COOP SETTINGS
+                bool configured = CoopSync.Configured;
                 if (_label != null && !_opening)
                 {
                     _label.text = count > 1 ? $"{Label} ({count})" : Label;
-                    _label.color = launcher ? Color.white : new Color(1f, 1f, 1f, 0.35f);
+                    _label.color = configured ? Color.white : new Color(1f, 1f, 1f, 0.35f);
                 }
+            }
+
+            private const string SettingsLabel = "COOP SETTINGS";
+            private static PhoenixGeneralButton _settingsButton;
+
+            /// <summary>Another main-menu button like Load Game, placed at siblingIndex.</summary>
+            private static PhoenixGeneralButton MenuButton(string name, string text, int siblingIndex, Action onClick)
+            {
+                GameObject clone = UnityEngine.Object.Instantiate(_loadGame.gameObject, _loadGame.transform.parent, worldPositionStays: false);
+                clone.name = name;
+                clone.transform.SetSiblingIndex(siblingIndex);
+                PhoenixGeneralButton button = clone.GetComponent<PhoenixGeneralButton>();
+                button.PointerClicked = () =>
+                {
+                    try
+                    {
+                        onClick();
+                    }
+                    catch (Exception e)
+                    {
+                        TFTVLogger.Error(e);
+                    }
+                };
+                foreach (HotkeyController hotkey in clone.GetComponentsInChildren<HotkeyController>(true))
+                {
+                    hotkey.enabled = false;
+                    UnityEngine.Object.Destroy(hotkey);
+                }
+                foreach (Localize localize in clone.GetComponentsInChildren<Localize>(true))
+                {
+                    localize.enabled = false;
+                }
+                Text label = clone.GetComponentsInChildren<Text>(true).FirstOrDefault(t => t.gameObject.activeSelf);
+                if (label != null)
+                {
+                    label.text = text;
+                }
+                clone.SetActive(true);
+                return button;
             }
 
             private class MenuWatcher : MonoBehaviour
@@ -358,10 +394,10 @@ namespace TFTV.TFTVCoop
                 {
                     return; // already fetching tickets
                 }
-                if (!CoopSync.LauncherRunning(CoopSync.Read()))
+                if (!CoopSync.Configured)
                 {
-                    Refresh();
-                    return; // greyed out: start the launcher first
+                    CoopSettingsScreen.Open(_loadGame); // dimmed: set coop up first
+                    return;
                 }
                 _opening = true;
                 GameUtl.GameComponent<PhoenixGame>().Timing.Start(OpenCrt(), (u, e) =>
@@ -376,7 +412,7 @@ namespace TFTV.TFTVCoop
             /// <summary>Makes each waiting ticket one of this player's saves, then opens the load screen in ticket mode.</summary>
             private static IEnumerator<NextUpdate> OpenCrt()
             {
-                // fetch new tickets first, if the launcher is running
+                // fetch new tickets first
                 if (_label != null) _label.text = "SYNCING...";
                 yield return Timing.Current.Call(CoopSync.SyncCrt(10f, new ByRef<bool>()));
                 _opening = false;
@@ -424,7 +460,7 @@ namespace TFTV.TFTVCoop
                 return Yours(record) ? name + " (yours)" : name;
             }
 
-            /// <summary>Whether this player delegated the ticket: the launcher keeps what it sent in outbox\sent.</summary>
+            /// <summary>Whether this player delegated the ticket: the sync keeps what it sent in outbox\sent.</summary>
             internal static bool Yours(CoopDelegation.Record record)
             {
                 string file = record.TicketSave + SerializationComponent.DefaultExtension;
@@ -570,11 +606,11 @@ namespace TFTV.TFTVCoop
             }
         }
 
-        // ------------------------------------------------------------ stand-in for the launcher
+        // ------------------------------------------------------------ stand-in for the sync, on one machine
 
         public static class Commands
         {
-            [ConsoleCommand(Command = "coop_deliver", Description = "Stands in for the launcher on one machine: moves tickets and battle results from coop\\outbox to coop\\inbox.")]
+            [ConsoleCommand(Command = "coop_deliver", Description = "Stands in for the sync on one machine: moves tickets and battle results from coop\\outbox to coop\\inbox.")]
             public static void CoopDeliver(IConsole console)
             {
                 try

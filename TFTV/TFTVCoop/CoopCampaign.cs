@@ -19,13 +19,13 @@ using UnityEngine.UI;
 namespace TFTV.TFTVCoop
 {
     /// <summary>
-    /// The shared campaign, on the game's side. The launcher holds the lock and moves the campaign through the repo;
-    /// the mod:
-    /// - exports every save of the campaign while this player holds it (coop\outbox\campaign), so the launcher pushes it;
-    /// - asks the launcher to hand the campaign back (coop\sync\handback) when the holder loads something else;
-    /// - lists the campaign (coop\campaign\campaign.zsav, the repo's latest) in LOAD COOP GAME for its holder;
+    /// The shared campaign, on the game's side. The sync (CoopSync, Net\CoopSyncEngine) holds the lock and moves the
+    /// campaign through the repo; this part:
+    /// - exports every save of the campaign while this player holds it (coop\outbox\campaign), and asks for a sync;
+    /// - hands the campaign back when the holder loads something else or returns to the main menu (closing the game: CoopSync);
+    /// - lists the campaign (coop\campaign\campaign.zsav, the repo's latest) in LOAD COOP GAME, and takes it when it is loaded while free;
     /// - warns when the campaign is loaded by someone who doesn't hold it, and keeps Battle Reports for the holder.
-    /// The launcher tells the mod who holds it in coop\campaign\state.json.
+    /// The sync says who holds it in coop\campaign\state.json.
     /// </summary>
     internal static class CoopCampaign
     {
@@ -106,7 +106,7 @@ namespace TFTV.TFTVCoop
                 return;
             }
             Directory.CreateDirectory(ExportFolder);
-            // the save first, its .json last: the launcher sends the pair once the .json says what it is
+            // the save first, its .json last: the sync sends the pair once the .json says what it is
             string target = Path.Combine(ExportFolder, "campaign.zsav");
             File.Copy(source, target + ".tmp", true);
             if (File.Exists(target))
@@ -145,12 +145,13 @@ namespace TFTV.TFTVCoop
                 // loading the free campaign from LOAD COOP GAME takes it
                 if (!state.HolderIsMe && state.Holder == null && IsCampaignEntry(save))
                 {
-                    Ask("take");
-                    TFTVLogger.Always("[Coop] loading the free campaign: asked the launcher to take it");
+                    CoopSync.Service.Request(Net.CampaignAction.Take);
+                    TFTVLogger.Always("[Coop] loading the free campaign: taking it");
                     _inCampaign = true;
                 }
                 else if (state.HolderIsMe)
                 {
+                    CoopSync.Service.CancelHandBack(); // back in the campaign before a hand-back went through
                     _inCampaign = true;
                 }
                 return;
@@ -181,14 +182,8 @@ namespace TFTV.TFTVCoop
 
         private static void HandBack(string why)
         {
-            Ask("handback");
-            TFTVLogger.Always($"[Coop] {why}: asked the launcher to hand the campaign back");
-        }
-
-        private static void Ask(string request)
-        {
-            Directory.CreateDirectory(CoopSync.Folder);
-            File.WriteAllText(Path.Combine(CoopSync.Folder, request), DateTime.UtcNow.ToString("o"));
+            CoopSync.Service.RequestHandBack();
+            TFTVLogger.Always($"[Coop] {why}: handing the campaign back");
         }
 
         /// <summary>Called on geoscape start: a stale copy of the campaign gets a warning.</summary>
@@ -199,7 +194,7 @@ namespace TFTV.TFTVCoop
                 return;
             }
             State state = Read();
-            string who = state.Holder == null ? "Nobody holds it right now: take it with Play campaign in the launcher."
+            string who = state.Holder == null ? "Nobody holds it right now: take it by loading it from LOAD COOP GAME on the main menu."
                 : $"{state.Holder} holds it right now.";
             GameUtl.GetMessageBox().ShowSimplePrompt(
                 "This is the shared coop campaign, but you don't hold it.\n\n" + who +
@@ -304,14 +299,14 @@ namespace TFTV.TFTVCoop
 
         public static class Commands
         {
-            [ConsoleCommand(Command = "coop_share", Description = "Saves the game now and makes it the shared coop campaign (or replaces it), held by you. Needs the launcher.")]
+            [ConsoleCommand(Command = "coop_share", Description = "Saves the game now and makes it the shared coop campaign (or replaces it), held by you. Needs COOP SETTINGS set up.")]
             public static void CoopShareCommand(IConsole console)
             {
                 try
                 {
-                    if (!CoopSync.LauncherRunning(CoopSync.Read()))
+                    if (!CoopSync.Configured)
                     {
-                        console.WriteLine("{0}", "Start the launcher first: it sends the campaign to the repo.");
+                        console.WriteLine("{0}", "Set up coop first (COOP SETTINGS on the main menu): the campaign is shared through the campaign repo.");
                         return;
                     }
                     PhoenixGame game = GameUtl.GameComponent<PhoenixGame>();
@@ -339,7 +334,7 @@ namespace TFTV.TFTVCoop
                     yield break;
                 }
                 Export(save, share: true);
-                console.WriteLine("{0}", "Shared: the launcher is sending it. You hold the campaign until you close the game or load something else.");
+                console.WriteLine("{0}", "Shared: it is being sent now (coop_sync shows the outcome). You hold the campaign until you close the game, load something else or return to the main menu.");
             }
         }
     }

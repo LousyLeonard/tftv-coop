@@ -73,7 +73,7 @@ Some TFTV state reaches the geoscape after a battle by surviving in memory, not 
 
 **No export needed:** captures (recomputed from geoscape state; the player's choice is in the result), Delirium perk removal, affinity inheritance (but autosave or reconcile before `Complete`), post-mission affinity recovery, aircraft ambush loss, merc gear, Ancients/Hoplites, base defence. Things TFTV writes into the result also travel by themselves: revenant tags, capture marks, crate moves, extra contribution points, unit stats and statuses.
 
-**Settings that change how results apply, so both PCs must match:** `TFTVConfig.TacticalDifficulty` (swaps difficulty during `ApplyTacticalMissionResult`) and the aircraft-rework mode file. The launcher's manifest check should cover both.
+**Settings that change how results apply, so both PCs must match:** `TFTVConfig.TacticalDifficulty` (swaps difficulty during `ApplyTacticalMissionResult`) and the aircraft-rework mode file. The planned version check should cover both.
 
 **Vanilla state outside `TacMissionResult`:** `TacticalGameResult.ContextHelpData` (hints seen) is minor. `SetStatistics(result.Statistics)` must run **before** `Complete`, because TFTV's `ActorKilledInGeoscape` and `RunProjectOsiris` read `CurrentGameStats`.
 

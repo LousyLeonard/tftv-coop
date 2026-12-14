@@ -81,7 +81,7 @@ namespace TFTV.TFTVCoop
         /// <summary>Open delegations in the loaded campaign; saved in TFTVGSInstanceData.CoopDelegations.</summary>
         public static List<Record> Records = new List<Record>();
 
-        // Local hand-off folders. A launcher (Stage 2) will sync them with the shared store; until then coop_deliver
+        // Local hand-off folders. CoopSync syncs them with the campaign repo; coop_deliver
         // moves outbox to inbox on one machine. Host: outbox\tickets out, inbox\results in. Player: inbox\tickets in, outbox\results out.
         internal static string TicketFolder => Path.Combine(CoopMissionTransfer.CoopFolder, "outbox", "tickets");
         internal static string OutboxResults => Path.Combine(CoopMissionTransfer.CoopFolder, "outbox", "results");

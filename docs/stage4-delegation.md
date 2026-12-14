@@ -31,20 +31,19 @@ Console commands:
 
 ## Hand-off folders and Battle Reports
 
-Tickets and results move through local folders under `coop`, which the launcher syncs with the campaign repo (see `launcher/README.md`):
+Tickets and results move through local folders under `coop`, which the mod syncs with the campaign repo (see stage 2 and `coop-cli/README.md`):
 - `outbox\tickets`: tickets this campaign delegated (`coop_ticket_<id>.zsav` + `.json`);
 - `outbox\results`: results of ticket battles played here;
 - `inbox\tickets`: tickets for this player to play, listed by LOAD COOP GAME on the main menu (the game's load screen, showing only tickets); loading one copies it into the save folder first; each is shown by its aircraft and mission ("MANTICORE-1 + HELIOS-2: Lost Haven", or the site for a squad not on an aircraft), with "(yours)" on tickets this player delegated (everyone gets every ticket, so the host can play one after all);
-- `outbox\sent`: what the launcher has pushed to the repo;
-- `sync`: the mod's line to the launcher (`request` asks for a sync now, `status.json` is the launcher's heartbeat and last outcome);
+- `outbox\sent`: what the sync has pushed to the repo;
 - `inbox\results`: results for whoever holds the campaign. While a geoscape is open the mod checks every 2 seconds: a result for an open delegation pauses time and shows "A Battle Report has arrived. DEBRIEF NOW / LATER". LATER keeps it under a REPORTS button next to Bases (with the count); DEBRIEF NOW applies it (the usual results screen and story events);
 - `inbox\done`: applied results and played tickets.
 
 A result whose ticket is not an open delegation of the loaded campaign is ignored by the inbox and refused by `coop_import`. Results are tied to the campaign, not a person: whoever holds the campaign applies them.
 
-Syncing: the geoscape has a SYNC button left of Bases (label: JUST NOW, 3 MIN AGO, SYNCING..., FAILED or LAUNCHER OFF); pressing it asks the launcher to sync at once. LOAD COOP GAME asks for a sync (up to 10 seconds) before listing. Console: `coop_sync` syncs and prints what arrived. Without it the launcher syncs every 45 seconds.
+Syncing: the geoscape has a SYNC button left of Bases (label: JUST NOW, 3 MIN AGO, SYNCING..., FAILED or NOT SET UP); pressing it syncs at once. LOAD COOP GAME syncs (up to 10 seconds) before listing. Console: `coop_sync` syncs and prints what arrived. Otherwise the game syncs every 45 seconds, from the main menu on, and sends whatever waits in the outbox before it closes.
 
-On one machine, `coop_deliver` stands in for the launcher: it moves everything in `outbox` to `inbox`. `coop_requeue` puts the most recently finished ticket and result back in the inbox, to repeat a test. In a battle, the game's own `win` and `lose` console commands end it at once.
+On one machine, `coop_deliver` stands in for the sync: it moves everything in `outbox` to `inbox`. `coop_requeue` puts the most recently finished ticket and result back in the inbox, to repeat a test. In a battle, the game's own `win` and `lose` console commands end it at once.
 
 ### Local test
 1. Load a campaign save, open a mission's deployment screen and press DELEGATE.
@@ -61,7 +60,7 @@ On one machine, `coop_deliver` stands in for the launcher: it moves everything i
 4. Press **DELEGATE** (above the launch button) instead of launching. It isn't shown for tutorial missions. It uses the snapshot route; for the battle route, type `coop_delegate battle` in the console and press the normal launch button.
 5. **Snapshot route:** the save curtain shows twice, the console says `delegated: ticket coop_ticket_<id> is ready`, and you're back on the geoscape. The mission stays on the map.
    **Battle route:** the battle loads. If TFTV's player-deployment option is on, you place the squad and press DEPLOY. The mod then saves the battle and loads your geoscape again, so that's two loading screens.
-6. Send the ticket to the player: `%USERPROFILE%\AppData\LocalLow\Snapshot Games Inc\Phoenix Point\coop\tickets\<id>.zsav` (the `.json` next to it describes it). For now this is by hand; the launcher will do it.
+6. Send the ticket to the player: `%USERPROFILE%\AppData\LocalLow\Snapshot Games Inc\Phoenix Point\coop\tickets\<id>.zsav` (the `.json` next to it describes it). The sync does this (it goes to everyone through the repo); by hand only without a repo.
 7. Carry on playing. By agreement (CLAUDE.md, "Rule: players cooperate"), leave the delegated squad and aircraft alone until the result is in: the result sets those soldiers' health, items and XP to how the battle left them.
 8. When the result comes back, put `result_<...>.zsav` and its `.json` in the `coop` folder and type `coop_import <file>` (or `coop_import latest`). The results screen shows as if you'd played it, and story missions fire their win or loss events.
 
@@ -119,7 +118,7 @@ Fixed along the way: the snapshot ticket was saved before `GeoMission.Launch` fi
 Needed before real play:
 - **Recovery while away** (low priority): delegated soldiers are healthy at launch, so the game recovering them on the host changes little; the result then sets their health to how the battle left them, and they recover from there. The difference from vanilla is only that recovery starts when the result is applied, not when the battle ended.
 - **Battle route on the button**: the DELEGATE button only does the snapshot route; the battle route still needs the console.
-- **Launcher, campaign part (Stage 2):** the save lock, moving the campaign save, starting the game, version checks. Ticket and result sync is built (`launcher/`).
+- **Version checks** (Stage 2): game build, TFTV build and mod list, before playing. The lock, the campaign save and ticket and result sync are built, in the mod.
 - **Raids, base defence, haven defence, ambush and the other types in the self-test.** The code path is the same for all of them, but the test needs those missions on the map, which takes gameplay. Investigate the game's debug commands for spawning missions, so the self-test can create each type itself.
 
 Smoother experience:

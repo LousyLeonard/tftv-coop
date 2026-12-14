@@ -6,7 +6,7 @@ Hotseat / async shared campaign for Phoenix Point running the Terror from the Vo
 
 One shared campaign. A host runs the geoscape; tactical missions are handed to different players. Target capabilities, in build order:
 
-1. **Shared save + save lock + launcher** so only one person holds the campaign at a time and the save moves automatically.
+1. **Shared save + save lock + sync** so only one person holds the campaign at a time and the save moves automatically.
 2. **Exportable character pool** so players can design soldiers and have them appear as recruits.
 3. **Parallel missions** ("fork and rebase"): several delegated battles played at once, results merged back into the host's campaign.
 
@@ -14,7 +14,7 @@ One shared campaign. A host runs the geoscape; tactical missions are handed to d
 
 - Windows, Visual Studio 2026 Community (.NET desktop development + ASP.NET and web development workloads).
 - Mod code: C#, .NET Framework 4.7.2, Harmony patches (old-style csproj, `TFTV/TFTV.csproj`).
-- Launcher and lock service: .NET 10.
+- Sync, campaign lock and their settings screen: in the mod (`TFTV/TFTVCoop/Net`, `CoopSync`, `CoopSettingsScreen`); git and ssh run as hidden processes. No separate launcher (removed 2026-12-14). `coop-cli/` is a .NET Framework 4.7.2 test tool that compiles the same `Net` code (second player on one PC; `coop-cli/test-two-players.ps1`).
 - Game: Phoenix Point Complete Edition on Steam, Steam library on `D:\SteamLibrary`. TFTV requires all DLC.
 - `TFTV/TFTV.csproj` has some HintPaths pointing at `C:\Program Files (x86)\Steam\steamapps\common\Phoenix Point\...`; these must point at the D: install (`D:\SteamLibrary\steamapps\common\Phoenix Point\PhoenixPointWin64_Data\Managed\`). Most references come from `ModSDK/`.
 - Build flow: `TFTV.csproj` outputs to `Dist/`, and its post-build step copies `Dist/*` to `%USERPROFILE%\AppData\LocalLow\Snapshot Games Inc\Phoenix Point\Steam\WorkshopTool\TestMod`, which the game loads as a local mod (launch Steam with "Play Phoenix Point with mods", enable it in the Mods menu).
@@ -30,8 +30,8 @@ One shared campaign. A host runs the geoscape; tactical missions are handed to d
 - Single-player only; no official or modded multiplayer.
 - Geoscape runs in real time with pause. Each squad rides its own aircraft; several can travel at once. Geoscape time stops during a tactical battle; one battle at a time per save.
 - Saves: `.zsav`, in `%USERPROFILE%\AppData\LocalLow\Snapshot Games Inc\Phoenix Point\Steam\<SteamID64>\`. Geoscape and tactical data live in one file, written in sections (`GeoLevelSavegame`, `TacLevelSavegame`).
-- Steam Cloud syncs that whole folder (Auto-Cloud, 150 MiB quota). It must be disabled per player or it can overwrite saves placed by the launcher.
-- The save folder is named per Steam ID, so one shared folder cannot be junctioned for everyone; the launcher copies the campaign file into each player's own folder.
+- Steam Cloud syncs that whole folder (Auto-Cloud, 150 MiB quota). It must be disabled per player or it can overwrite saves the mod places.
+- The save folder is named per Steam ID, so one shared folder cannot be junctioned for everyone; the mod copies the campaign file into each player's own folder (a `coop_campaign` subfolder).
 - Mods can store per-save data via `RecordGeoscapeInstanceData` / `ProcessGeoscapeInstanceData` (TFTV uses this).
 
 ## Relevant game types (from Assembly-CSharp metadata; method bodies not yet read)
@@ -60,18 +60,18 @@ Approved exceptions:
 ### Rule: players cooperate
 Everyone in the campaign works together. Don't build guards against a player misusing the system (locking a delegated squad or aircraft, blocking the host from cancelling, redeploying or re-equipping): coordination is the players' job. Build protection only against things the game does by itself, such as timers expiring or the game cancelling a mission on load.
 
-### Save lock + launcher
-- **Lock store**: the campaign repo (the one the launcher already syncs tickets and results through). Pushing the lock commit is the lock: a rejected push means someone else took it first.
+### Save lock and sync
+- **Lock store**: the campaign repo (the one tickets and results already sync through). Pushing the lock commit is the lock: a rejected push means someone else took it first.
 - **Decided workflow** (2026-12-14):
   - **Anyone takes the campaign when it is free**; no turn order.
-  - **Handed back when the holder exits the campaign**: closes the game or loads something else (another save, a coop mission). The launcher uploads the campaign's latest save and frees the lock.
+  - **Handed back when the holder exits the campaign**: closes the game, returns to the main menu or loads something else (another save, a coop mission). The campaign's latest save is uploaded and the lock freed. After a crash, the hand-back happens at the next start (decided 2026-12-14: no watchdog process).
   - While held, each save of the campaign is pushed, so the latest state is always in the repo.
   - **No automatic takeover.** A manual Take over / Break lock is available to everyone (players cooperate), and gets the last pushed save.
   - Battle Reports wait in the repo until a holder loads the campaign.
   - Discord notifications: later.
   - **Reloading an older save is accepted as is**: the holder's latest save becomes the campaign. A reload to before a Battle Report was applied loses that result (it has left the repo), and the mission must be replayed; a ticket made after the reload point is orphaned (its result is refused). Lawrence accepted this 2026-12-14; no protection needed for now.
 - **Which saves are the campaign**: every save carries `PPSavegameMetaData.GameId` (`PPGameId`: a GUID made when the campaign starts, `PhoenixSaveManager` line ~269), kept by every later save of that game. Delegation tickets are saves of the same game too, so the campaign's saves are those with its GameId whose name does not start with `coop_ticket_`.
-- **Launcher (C#, .NET 10)**: Play campaign = take lock → (later: verify game build + TFTV version + mod list against a pinned manifest) → copy campaign save into the player's Steam save folder → start the game → on hand-back, upload the latest save → release lock.
+- **All in the game** (decided 2026-12-14, replacing the .NET 10 launcher): setup (name, repo, SSH key, connection test) in COOP SETTINGS on the main menu; taking the campaign = loading it from LOAD COOP GAME; Take over / Free lock in COOP SETTINGS. Git: a MinGit in the mod's `mingit` folder if present, else git on PATH. Later: verify game build + TFTV version + mod list against a pinned manifest.
 - Prune old local saves (large save lists slow the load screen).
 
 ### Character pool
