@@ -59,6 +59,20 @@ namespace TFTV.TFTVCoop
             public string HostSave;          // save name of the host's campaign after delegating
             public string CreatedUtc;
             public string GameTime;
+            public List<string> Aircraft = new List<string>(); // the aircraft carrying the squad, as the players named them
+            public string SiteName;
+            public string DisplayName;       // what the ticket list shows: aircraft, then mission
+        }
+
+        /// <summary>
+        /// "MANTICORE-1 + HELIOS-2: Lost Haven", so a player recognises their own aircraft among several tickets.
+        /// A squad not on an aircraft (base defence) is named by its site.
+        /// </summary>
+        internal static string TicketDisplayName(Record record)
+        {
+            string who = record.Aircraft != null && record.Aircraft.Count > 0 ? string.Join(" + ", record.Aircraft) : record.SiteName;
+            string what = record.MissionTitle ?? record.MissionDef;
+            return string.IsNullOrEmpty(who) ? what : $"{who}: {what}";
         }
 
         public const string Snapshot = "snapshot";
@@ -115,6 +129,7 @@ namespace TFTV.TFTVCoop
         internal static void OnLoadingSave(PPSavegameMetaData save)
         {
             LoadedSave = save?.Name;
+            CoopCampaign.OnLoading(save);
             // a ticket battle is re-identified from what is loaded: the ticket itself, or a mid-battle save of it (TFTVTacInstanceData)
             PlayingTicketId = null;
         }
@@ -225,6 +240,9 @@ namespace TFTV.TFTVCoop
                 CreatedUtc = DateTime.UtcNow.ToString("o"),
                 GameTime = level.Timing.Now.DateTime.ToString(),
             };
+            record.Aircraft = mission.Site.Vehicles.Where(v => v.Units.Any(u => squad.Units.Contains(u))).Select(v => v.Name).Distinct().ToList();
+            record.SiteName = mission.Site.LocalizedSiteName;
+            record.DisplayName = TicketDisplayName(record);
             Records.Add(record);
             Say($"delegating {record.MissionDef} at site {record.SiteId} ({route}) with {string.Join(", ", record.SquadNames)}");
 

@@ -413,6 +413,9 @@
     <Compile Include="TFTVCoop\CoopDelegation.cs" />
     <Compile Include="TFTVCoop\CoopDelegateButton.cs" />
     <Compile Include="TFTVCoop\CoopBattleReports.cs" />
+    <Compile Include="TFTVCoop\CoopCampaign.cs" />
+    <Compile Include="TFTVCoop\CoopGeoButton.cs" />
+    <Compile Include="TFTVCoop\CoopSync.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="TFTVTacticalUtils.cs" />
     <Compile Include="TFTVTradingRecruiting.cs" />
@@ -516,6 +519,12 @@
     </None>
   </ItemGroup>
   <ItemGroup>
+    <Content Include="Assets\Textures\coop_lock.png">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Assets\Textures\coop_sync.png">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </Content>
     <Content Include="Assets\Textures\anu_squad.jpg">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </Content>

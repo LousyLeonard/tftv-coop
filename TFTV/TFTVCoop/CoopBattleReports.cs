@@ -59,6 +59,7 @@ namespace TFTV.TFTVCoop
             {
                 level.gameObject.AddComponent<Watcher>().Level = level;
             }
+            CoopCampaign.OnGeoscapeStart(level);
         }
 
         /// <summary>Results in the inbox for a mission this campaign has delegated.</summary>
@@ -128,7 +129,9 @@ namespace TFTV.TFTVCoop
             {
                 return;
             }
-            List<Report> pending = Pending();
+            // Battle Reports are the campaign holder's: a copy of the shared campaign without the lock gets none
+            List<Report> pending = CoopCampaign.LoadedWithoutLock() ? new List<Report>() : Pending();
+            CoopSync.RefreshButton(level);
             ReportsButton.Refresh(level, pending.Count);
 
             if (_prompting || _applying || CoopDelegation.Busy || !(level.View.CurrentViewState is UIStateVehicleSelected))
@@ -203,165 +206,23 @@ namespace TFTV.TFTVCoop
             File.Move(path, target);
         }
 
-        /// <summary>
-        /// A BATTLE REPORT(S) button beside the geoscape's Bases button, shown while reports wait, pulsing orange.
-        /// Built from TFTV's Recruits button (same top label / icon / bottom label layout), or from Bases if that is missing.
-        /// </summary>
+        /// <summary>BATTLE REPORT(S) beside the geoscape's Bases button (after SYNC), shown and pulsing while reports wait.</summary>
         private static class ReportsButton
         {
-            private const string Name = "CoopReportsButton";
-            private static PhoenixGeneralButton _button;
-            private static Text _top;
-            private static Text _bottom;
+            private static readonly CoopGeoButton _button = new CoopGeoButton("CoopReportsButton", "objective.png", OnClicked);
 
             internal static void Refresh(GeoLevelController level, int count)
             {
-                if (_button == null)
-                {
-                    if (count == 0)
-                    {
-                        return;
-                    }
-                    Create(level);
-                    if (_button == null)
-                    {
-                        return;
-                    }
-                }
-                bool show = count > 0;
-                if (_button.gameObject.activeSelf != show)
-                {
-                    _button.gameObject.SetActive(show);
-                }
-                if (show)
-                {
-                    Place();
-                    if (_top != null) _top.text = "BATTLE";
-                    if (_bottom != null) _bottom.text = count == 1 ? "REPORT" : $"REPORTS ({count})";
-                }
-            }
-
-            private static PhoenixGeneralButton Bases(GeoLevelController level) => level.View.GeoscapeModules.BaseManagementModule?.OpenModuleButton;
-
-            private static void Create(GeoLevelController level)
-            {
-                PhoenixGeneralButton bases = Bases(level);
-                if (bases == null)
-                {
-                    return;
-                }
-                Transform recruits = bases.transform.parent.Find("UIButton_Icon_Recruits");
-                GameObject template = recruits != null ? recruits.gameObject : bases.gameObject;
-                GameObject clone = UnityEngine.Object.Instantiate(template, bases.transform.parent, worldPositionStays: false);
-                clone.name = Name;
-                clone.SetActive(true);
-                _button = clone.GetComponent<PhoenixGeneralButton>();
-
-                foreach (HotkeyController hotkey in clone.GetComponentsInChildren<HotkeyController>(true))
-                {
-                    if (hotkey.HotkeyIcon != null) hotkey.HotkeyIcon.gameObject.SetActive(false);
-                    if (hotkey.HotkeyText != null) hotkey.HotkeyText.gameObject.SetActive(false);
-                    hotkey.enabled = false;
-                    UnityEngine.Object.Destroy(hotkey);
-                }
-                foreach (Localize localize in clone.GetComponentsInChildren<Localize>(true))
-                {
-                    localize.enabled = false;
-                }
-
-                List<Text> texts = clone.GetComponentsInChildren<Text>(true).ToList();
-                _top = texts.FirstOrDefault(t => t.name == "Label_Top");
-                _bottom = texts.FirstOrDefault(t => t.name == "Label_Bottom");
-                if (_top == null)
-                {
-                    // the Bases layout: one label
-                    _bottom = texts.FirstOrDefault(t => t.gameObject.activeSelf);
-                }
-                foreach (Text other in texts.Where(t => t != _top && t != _bottom))
-                {
-                    other.text = "";
-                }
-
-                Image icon = (clone.transform.Find("Group/TFTV_ContentStack/Image_Icon")
-                    ?? clone.transform.Find("Group/TFTV_VerticalStack/Image_Icon")
-                    ?? clone.transform.Find("Group/Image_Icon"))?.GetComponent<Image>();
-                Sprite sprite = Helper.CreateSpriteFromImageFile("objective.png");
-                if (icon != null && sprite != null)
-                {
-                    icon.sprite = sprite;
-                    icon.preserveAspect = true;
-                }
-
-                if (_button.BaseButton != null)
-                {
-                    _button.BaseButton.onClick.RemoveAllListeners(); // the clone mustn't open Bases or the recruits overlay
-                    _button.BaseButton.onClick.AddListener(OnClicked);
-                }
-                _button.PointerClicked = null;
-                clone.AddComponent<Pulse>().Init(icon, _top, _bottom);
-                TFTVLogger.Always($"[Coop] Battle Reports button created from {template.name}");
-            }
-
-            /// <summary>Left of the Bases button, and of TFTV's Recruits button when that one is shown.</summary>
-            private static void Place()
-            {
-                GeoLevelController level = GameUtl.CurrentLevel()?.GetComponent<GeoLevelController>();
-                PhoenixGeneralButton bases = level == null ? null : Bases(level);
-                if (bases == null)
-                {
-                    return;
-                }
-                RectTransform baseRect = (RectTransform)bases.transform;
-                RectTransform rect = (RectTransform)_button.transform;
-                Transform recruits = bases.transform.parent.Find("UIButton_Icon_Recruits");
-                int slots = recruits != null && recruits.gameObject.activeSelf ? 2 : 1;
-                rect.anchorMin = baseRect.anchorMin;
-                rect.anchorMax = baseRect.anchorMax;
-                rect.pivot = baseRect.pivot;
-                rect.sizeDelta = baseRect.sizeDelta;
-                rect.anchoredPosition = baseRect.anchoredPosition + new Vector2(-(baseRect.sizeDelta.x + 16f) * slots, 0f);
+                _button.Show(level, count > 0, 1, "BATTLE", count == 1 ? "REPORT" : $"REPORTS ({count})", pulse: true);
             }
 
             private static void OnClicked()
             {
-                try
+                GeoLevelController level = GameUtl.CurrentLevel()?.GetComponent<GeoLevelController>();
+                Report report = Pending().FirstOrDefault();
+                if (level != null && report != null && !_prompting && !_applying)
                 {
-                    GeoLevelController level = GameUtl.CurrentLevel()?.GetComponent<GeoLevelController>();
-                    Report report = Pending().FirstOrDefault();
-                    if (level != null && report != null && !_prompting && !_applying)
-                    {
-                        Prompt(level, report);
-                    }
-                }
-                catch (Exception e)
-                {
-                    TFTVLogger.Error(e);
-                }
-            }
-        }
-
-        /// <summary>Pulses the button's icon and labels between white and TFTV orange while it is shown.</summary>
-        private class Pulse : MonoBehaviour
-        {
-            private static readonly Color Orange = new Color32(210, 138, 48, 255);
-            private Graphic[] _graphics;
-
-            internal void Init(params Graphic[] graphics)
-            {
-                _graphics = graphics.Where(g => g != null).ToArray();
-            }
-
-            private void Update()
-            {
-                if (_graphics == null)
-                {
-                    return;
-                }
-                float t = (Mathf.Sin(Time.unscaledTime * 4f) + 1f) / 2f;
-                Color color = Color.Lerp(Color.white, Orange, t);
-                foreach (Graphic graphic in _graphics)
-                {
-                    graphic.color = color;
+                    Prompt(level, report);
                 }
             }
         }
@@ -399,17 +260,17 @@ namespace TFTV.TFTVCoop
         }
 
         /// <summary>
-        /// LOAD TACTICAL MISSION on the main menu, under Load Game: the game's own load screen, listing only the
+        /// LOAD COOP GAME on the main menu, under Load Game: the game's own load screen, listing only the
         /// tickets waiting in the inbox. The normal Load Game list hides ticket saves.
         /// </summary>
         internal static class TicketMenu
         {
-            private const string Label = "LOAD TACTICAL MISSION";
+            private const string Label = "LOAD COOP GAME";
             private static PhoenixGeneralButton _button;
             private static PhoenixGeneralButton _loadGame;
             private static Text _label;
 
-            /// <summary>Set while the main menu's load screen is open; Tickets when opened from LOAD TACTICAL MISSION.</summary>
+            /// <summary>Set while the main menu's load screen is open; Tickets when opened from LOAD COOP GAME.</summary>
             internal static bool LoadScreenOpen;
             internal static bool TicketMode;
             private static Text _title;
@@ -418,6 +279,7 @@ namespace TFTV.TFTVCoop
             /// <summary>Called from TFTV's HomeScreenView.InitView patch.</summary>
             internal static void OnMainMenu(HomeScreenView view)
             {
+                CoopCampaign.OnMainMenu();
                 UIModuleMainMenuButtons menu = view.HomeScreenModules.MainMenuButtonsModule;
                 _loadGame = menu.LoadGameButton;
                 if (_button == null)
@@ -439,7 +301,7 @@ namespace TFTV.TFTVCoop
                     _label = clone.GetComponentsInChildren<Text>(true).FirstOrDefault(t => t.gameObject.activeSelf);
                     // the menu stays open while tickets arrive (launcher, coop_deliver): check every couple of seconds
                     _loadGame.transform.parent.gameObject.AddComponent<MenuWatcher>();
-                    TFTVLogger.Always("[Coop] LOAD TACTICAL MISSION button created");
+                    TFTVLogger.Always("[Coop] LOAD COOP GAME button created");
                 }
                 Refresh();
             }
@@ -455,9 +317,16 @@ namespace TFTV.TFTVCoop
                 {
                     _button.gameObject.SetActive(true); // always offered; the list is empty when nothing waits
                 }
-                if (_label != null)
+                // coop games come through the launcher: without it the option is greyed out and does nothing
+                bool launcher = CoopSync.LauncherRunning(CoopSync.Read());
+                if (_button.IsInteractable() != launcher)
+                {
+                    _button.SetInteractable(launcher);
+                }
+                if (_label != null && !_opening)
                 {
                     _label.text = count > 1 ? $"{Label} ({count})" : Label;
+                    _label.color = launcher ? Color.white : new Color(1f, 1f, 1f, 0.35f);
                 }
             }
 
@@ -481,10 +350,23 @@ namespace TFTV.TFTVCoop
                 }
             }
 
+            private static bool _opening;
+
             private static void OnClicked()
             {
+                if (_opening)
+                {
+                    return; // already fetching tickets
+                }
+                if (!CoopSync.LauncherRunning(CoopSync.Read()))
+                {
+                    Refresh();
+                    return; // greyed out: start the launcher first
+                }
+                _opening = true;
                 GameUtl.GameComponent<PhoenixGame>().Timing.Start(OpenCrt(), (u, e) =>
                 {
+                    _opening = false;
                     TicketMode = false;
                     TFTVLogger.Error(e);
                     return UpdateableExceptionAction.CatchAndStop;
@@ -494,6 +376,11 @@ namespace TFTV.TFTVCoop
             /// <summary>Makes each waiting ticket one of this player's saves, then opens the load screen in ticket mode.</summary>
             private static IEnumerator<NextUpdate> OpenCrt()
             {
+                // fetch new tickets first, if the launcher is running
+                if (_label != null) _label.text = "SYNCING...";
+                yield return Timing.Current.Call(CoopSync.SyncCrt(10f, new ByRef<bool>()));
+                _opening = false;
+                Refresh();
                 PhoenixGame game = GameUtl.GameComponent<PhoenixGame>();
                 string saveFolder = GameUtl.GameComponent<PlatformComponent>().Platform.GetPlatformData().GetFilePathRoot();
                 Dictionary<string, PPSavegameMetaData> allSaves = (Dictionary<string, PPSavegameMetaData>)AccessTools.Field(typeof(PhoenixSaveManager), "_allSaves").GetValue(game.SaveManager);
@@ -512,14 +399,47 @@ namespace TFTV.TFTVCoop
                         TFTVLogger.Always($"[Coop] ticket save {record.TicketSave} could not be read after copying it to {saveFolder}");
                     }
                 }
+                yield return Timing.Current.Call(CoopCampaign.PrepareForLoadCrt(allSaves));
                 TicketMode = true;
                 _loadGame.PointerClicked?.Invoke(); // the main menu opens its load screen as for Load Game
+            }
+
+            /// <summary>The name a ticket's slot shows: its aircraft and mission, and "(yours)" for a ticket this player delegated; null for other saves.</summary>
+            internal static string SlotName(PPSavegameMetaData save)
+            {
+                if (TicketMode && CoopCampaign.IsCampaignEntry(save))
+                {
+                    return CoopCampaign.SlotName();
+                }
+                if (!TicketMode || save?.Name == null || !save.Name.StartsWith("coop_ticket_"))
+                {
+                    return null;
+                }
+                CoopDelegation.Record record = WaitingTickets().FirstOrDefault(r => r.TicketSave == save.Name);
+                if (record == null)
+                {
+                    return null;
+                }
+                string name = record.DisplayName ?? CoopDelegation.TicketDisplayName(record);
+                return Yours(record) ? name + " (yours)" : name;
+            }
+
+            /// <summary>Whether this player delegated the ticket: the launcher keeps what it sent in outbox\sent.</summary>
+            internal static bool Yours(CoopDelegation.Record record)
+            {
+                string file = record.TicketSave + SerializationComponent.DefaultExtension;
+                return File.Exists(Path.Combine(CoopMissionTransfer.CoopFolder, "outbox", "sent", file))
+                    || File.Exists(Path.Combine(CoopDelegation.TicketFolder, file));
             }
 
             /// <summary>Whether the load screen lists this save.</summary>
             internal static bool Listed(SavegameMetaData save)
             {
                 bool ticket = save?.Name != null && save.Name.StartsWith("coop_ticket_");
+                if (CoopCampaign.IsCampaignEntry(save))
+                {
+                    return TicketMode; // the shared campaign, for its holder: only in LOAD COOP GAME
+                }
                 if (!TicketMode)
                 {
                     return !ticket;
@@ -558,6 +478,28 @@ namespace TFTV.TFTVCoop
                     Localize localize = _title.GetComponent<Localize>();
                     if (localize != null) localize.enabled = true;
                     _title = null;
+                }
+            }
+        }
+
+        /// <summary>In the ticket list, a ticket slot shows its aircraft and mission instead of coop_ticket_<id>, and says when it is your own.</summary>
+        [HarmonyPatch(typeof(UIModuleSaveGameSlot), nameof(UIModuleSaveGameSlot.InitUsedSaveSlot))]
+        internal static class UIModuleSaveGameSlot_InitUsedSaveSlot_patch
+        {
+            public static void Postfix(UIModuleSaveGameSlot __instance, PPSavegameMetaData data)
+            {
+                try
+                {
+                    CoopCampaign.DecorateSlot(__instance, data);
+                    string name = TicketMenu.SlotName(data);
+                    if (name != null && __instance.SaveNameField != null)
+                    {
+                        __instance.SaveNameField.text = name;
+                    }
+                }
+                catch (Exception e)
+                {
+                    TFTVLogger.Error(e);
                 }
             }
         }

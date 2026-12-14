@@ -61,8 +61,17 @@ Approved exceptions:
 Everyone in the campaign works together. Don't build guards against a player misusing the system (locking a delegated squad or aircraft, blocking the host from cancelling, redeploying or re-equipping): coordination is the players' job. Build protection only against things the game does by itself, such as timers expiring or the game cancelling a mission on load.
 
 ### Save lock + launcher
-- **Lock store**: atomic compare-and-set is required (a sync folder cannot provide it). Options: small ASP.NET minimal API, or a private GitHub repo where pushing the lock commit is the lock (non-fast-forward push = lock taken). Lease with expiry and a manual break.
-- **Launcher (C#, .NET 10)**: acquire lock → verify game build + TFTV version + mod list against a pinned manifest → copy campaign save into the player's Steam save folder → start the game → on exit, upload newest `.zsav` → release lock, advance turn queue, post a Discord webhook.
+- **Lock store**: the campaign repo (the one the launcher already syncs tickets and results through). Pushing the lock commit is the lock: a rejected push means someone else took it first.
+- **Decided workflow** (2026-12-14):
+  - **Anyone takes the campaign when it is free**; no turn order.
+  - **Handed back when the holder exits the campaign**: closes the game or loads something else (another save, a coop mission). The launcher uploads the campaign's latest save and frees the lock.
+  - While held, each save of the campaign is pushed, so the latest state is always in the repo.
+  - **No automatic takeover.** A manual Take over / Break lock is available to everyone (players cooperate), and gets the last pushed save.
+  - Battle Reports wait in the repo until a holder loads the campaign.
+  - Discord notifications: later.
+  - **Reloading an older save is accepted as is**: the holder's latest save becomes the campaign. A reload to before a Battle Report was applied loses that result (it has left the repo), and the mission must be replayed; a ticket made after the reload point is orphaned (its result is refused). Lawrence accepted this 2026-12-14; no protection needed for now.
+- **Which saves are the campaign**: every save carries `PPSavegameMetaData.GameId` (`PPGameId`: a GUID made when the campaign starts, `PhoenixSaveManager` line ~269), kept by every later save of that game. Delegation tickets are saves of the same game too, so the campaign's saves are those with its GameId whose name does not start with `coop_ticket_`.
+- **Launcher (C#, .NET 10)**: Play campaign = take lock → (later: verify game build + TFTV version + mod list against a pinned manifest) → copy campaign save into the player's Steam save folder → start the game → on hand-back, upload the latest save → release lock.
 - Prune old local saves (large save lists slow the load screen).
 
 ### Character pool
