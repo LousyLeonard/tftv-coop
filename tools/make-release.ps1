@@ -73,7 +73,7 @@ if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force (Join-Path $stage 'TFTV') | Out-Null
 Copy-Item (Join-Path $repo 'Dist\*') (Join-Path $stage 'TFTV') -Recurse -Exclude 'desktop.ini', '*.log'
 Copy-Item (Join-Path $repo 'README.md') (Join-Path $stage 'TFTV\COOP-README.md')
-$zipOut = Join-Path $repo "out\tftv-coop-$Tag.zip"
+$zipOut = Join-Path $repo "out\tftv-$Tag.zip"
 if (Test-Path $zipOut) { Remove-Item $zipOut }
 Compress-Archive (Join-Path $stage 'TFTV') $zipOut
 $size = '{0:N1} MB' -f ((Get-Item $zipOut).Length / 1MB)
@@ -93,4 +93,5 @@ Invoke-Git push -q origin $Tag | Out-Null
 & gh release create $Tag $zipOut --title $Tag --notes $notes --latest
 if ($LASTEXITCODE -ne 0) { throw 'gh release create failed (the tag is pushed; rerun the gh command above).' }
 Write-Host "Published $Tag."
+
 
