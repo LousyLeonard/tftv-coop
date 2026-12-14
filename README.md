@@ -1,0 +1,58 @@
+# TFTV Coop
+
+A shared Phoenix Point campaign for a group of friends, built on the [Terror from the Void](https://github.com/Voland163/TFTV) (TFTV) mod. Phoenix Point is single-player; this mod lets several people take turns on one campaign and play its battles for each other.
+
+## What it does
+
+- **One shared campaign.** The campaign lives in a private GitHub repo the group shares. One person at a time plays the geoscape (the *holder*). Anyone can take the campaign when it's free; every save the holder makes is sent to the repo, and the campaign is handed back when they leave it (main menu, another save, or closing the game).
+- **Hand battles to other players.** On a mission's deployment screen the holder presses **DELEGATE** instead of launching. The mission goes to the repo as a *ticket*, and the holder carries on with the geoscape. Any player can pick the ticket up from **LOAD COOP GAME** and play the battle.
+- **Battle Reports.** When a delegated battle ends, its result goes back through the repo. The next time the holder is on the geoscape, a **Battle Report** pops up: debrief it and the result is applied as if the holder had played it (soldiers' XP, injuries, loot, story events).
+- **Everything happens in the game.** It syncs with the repo by itself (every 45 seconds, and at once when something happens); nothing else to run.
+
+Everyone in the campaign must run the **same release** of this mod.
+
+## Before you install
+
+- Phoenix Point (Steam) with **all DLC** (TFTV needs them).
+- **Turn off Steam Cloud for Phoenix Point**, or it can overwrite the campaign saves the mod puts in place: Steam library > right-click Phoenix Point > Properties > General > untick "Keep game saves in the Steam Cloud".
+- **Only one TFTV at a time.** If you're subscribed to TFTV on the Steam Workshop, unsubscribe; if you have another TFTV in the game's `Mods` folder, delete it. They share an ID and clash.
+
+## Install
+
+1. Download `tftv-coop-<version>.zip` from the latest [release](../../releases/latest).
+2. Open the game folder: Steam library > right-click Phoenix Point > Manage > Browse local files. Open its `Mods` folder (create it if missing).
+3. Extract the zip there, so you get `Mods\TFTV\TFTV.dll` (and `Assets`, `mingit`, `meta.json` next to it).
+4. Start Phoenix Point from Steam and choose **Play Phoenix Point with mods**. In the main menu, **MODS**: enable **TFTV**, then restart the game when asked.
+
+**Updating:** delete the `Mods\TFTV` folder, then extract the new zip the same way. `COOP-BUILD.txt` in that folder says which release you have.
+
+## Set up (once)
+
+1. Main menu > **COOP SETTINGS**.
+2. Enter **your name** and the **campaign repo** address the campaign owner gave you (like `git@github.com:owner/our-campaign.git`).
+3. Press **COPY KEY** and send the key to the campaign owner. It's a public key: safe to share.
+4. Once the owner has added it, press **TEST CONNECTION**: it should say "Connected". Then **SAVE**.
+
+Your settings and key are in `%LOCALAPPDATA%\TftvCoop`.
+
+## Playing
+
+- **Play the campaign:** main menu > **LOAD COOP GAME** > **COOP CAMPAIGN**. If it's free, loading it makes you the holder. If someone else holds it, it shows who and since when, with a padlock.
+- **While you hold it:** play as normal and save as usual; each save is sent. The **SYNC** button (left of Bases) shows when it last synced; press it to sync now.
+- **Delegate a battle:** send the squad, pick soldiers and equipment on the deployment screen, then press **DELEGATE**. Leave that squad and aircraft alone until its Battle Report is in.
+- **Play someone's battle:** main menu > **LOAD COOP GAME** lists waiting tickets by aircraft and mission. Load one and play it; when it ends you're back at the main menu and the result is on its way.
+- **Battle Reports:** they wait until someone holds the campaign. Debrief now, or later from the **REPORTS** button.
+- **Stop playing:** go to the main menu or close the game; the campaign is handed back with your last save. If the game crashes, it's handed back the next time you start it.
+- **Someone left the campaign held:** COOP SETTINGS > **TAKE OVER** (press twice) gives you the campaign as of their last save.
+
+## For the campaign owner
+
+1. Create an empty **private** repo on GitHub (default settings).
+2. Add each player's key: repo Settings > Deploy keys > Add deploy key, paste it, tick **Allow write access**. A deploy key opens only this repo, needs no GitHub account, and can be removed per player.
+3. Start (or load) the campaign in the game, then open the console (`~`) and type `coop_share`. You now hold it; hand it back by going to the main menu.
+
+## More
+
+- How it works: [docs/stage2-campaign-lock.md](docs/stage2-campaign-lock.md) (campaign and lock), [docs/stage4-delegation.md](docs/stage4-delegation.md) (delegated battles).
+- Making a release: [docs/releasing.md](docs/releasing.md).
+- The original TFTV readme: [README.txt](README.txt).

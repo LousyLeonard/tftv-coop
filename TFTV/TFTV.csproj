@@ -30,75 +30,80 @@
     <ErrorReport>prompt</ErrorReport>
     <WarningLevel>4</WarningLevel>
   </PropertyGroup>
+  <!-- The game install this builds against (its own DLLs, nothing bundled in the repo). Override with /p:GameDir=... or a GameDir environment variable. -->
+  <PropertyGroup>
+    <GameDir Condition=" '$(GameDir)' == '' ">D:\SteamLibrary\steamapps\common\Phoenix Point</GameDir>
+    <GameManaged>$(GameDir)\PhoenixPointWin64_Data\Managed</GameManaged>
+  </PropertyGroup>
   <PropertyGroup>
     <RunPostBuildEvent>OnBuildSuccess</RunPostBuildEvent>
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="0Harmony">
-      <HintPath>..\ModSDK\0Harmony.dll</HintPath>
+      <HintPath>$(GameDir)\ModSDK\0Harmony.dll</HintPath>
       <Private>False</Private>
     </Reference>
     <Reference Include="AK.Wwise.Unity.API.WwiseTypes">
-      <HintPath>..\ModSDK\AK.Wwise.Unity.API.WwiseTypes.dll</HintPath>
+      <HintPath>$(GameManaged)\AK.Wwise.Unity.API.WwiseTypes.dll</HintPath>
       <Private>False</Private>
     </Reference>
     <Reference Include="Assembly-CSharp">
-      <HintPath>D:\SteamLibrary\steamapps\common\Phoenix Point\PhoenixPointWin64_Data\Managed\Assembly-CSharp.dll</HintPath>
+      <HintPath>$(GameManaged)\Assembly-CSharp.dll</HintPath>
       <Private>False</Private>
     </Reference>
     <Reference Include="Microsoft.CSharp" />
     <Reference Include="Newtonsoft.Json">
-      <HintPath>..\ModSDK\Newtonsoft.Json.dll</HintPath>
+      <HintPath>$(GameManaged)\Newtonsoft.Json.dll</HintPath>
       <Private>False</Private>
     </Reference>
     <Reference Include="System" />
     <Reference Include="Unity.Addressables">
-      <HintPath>..\ModSDK\Unity.Addressables.dll</HintPath>
+      <HintPath>$(GameManaged)\Unity.Addressables.dll</HintPath>
       <Private>False</Private>
     </Reference>
     <Reference Include="UnityEngine">
-      <HintPath>..\ModSDK\UnityEngine.dll</HintPath>
+      <HintPath>$(GameManaged)\UnityEngine.dll</HintPath>
       <Private>False</Private>
     </Reference>
     <Reference Include="UnityEngine.AnimationModule">
-      <HintPath>..\ModSDK\UnityEngine.AnimationModule.dll</HintPath>
+      <HintPath>$(GameManaged)\UnityEngine.AnimationModule.dll</HintPath>
       <Private>False</Private>
     </Reference>
     <Reference Include="UnityEngine.CoreModule">
-      <HintPath>..\ModSDK\UnityEngine.CoreModule.dll</HintPath>
+      <HintPath>$(GameManaged)\UnityEngine.CoreModule.dll</HintPath>
       <Private>False</Private>
     </Reference>
     <Reference Include="UnityEngine.ImageConversionModule">
-      <HintPath>..\ModSDK\UnityEngine.ImageConversionModule.dll</HintPath>
+      <HintPath>$(GameManaged)\UnityEngine.ImageConversionModule.dll</HintPath>
       <Private>False</Private>
     </Reference>
     <Reference Include="UnityEngine.InputLegacyModule">
-      <HintPath>D:\SteamLibrary\steamapps\common\Phoenix Point\PhoenixPointWin64_Data\Managed\UnityEngine.InputLegacyModule.dll</HintPath>
+      <HintPath>$(GameManaged)\UnityEngine.InputLegacyModule.dll</HintPath>
       <Private>False</Private>
     </Reference>
     <Reference Include="UnityEngine.ParticleSystemModule">
-      <HintPath>..\ModSDK\UnityEngine.ParticleSystemModule.dll</HintPath>
+      <HintPath>$(GameManaged)\UnityEngine.ParticleSystemModule.dll</HintPath>
       <Private>False</Private>
     </Reference>
     <Reference Include="UnityEngine.PhysicsModule">
-      <HintPath>..\ModSDK\UnityEngine.PhysicsModule.dll</HintPath>
+      <HintPath>$(GameManaged)\UnityEngine.PhysicsModule.dll</HintPath>
       <Private>False</Private>
     </Reference>
     <Reference Include="UnityEngine.IMGUIModule">
-      <HintPath>D:\SteamLibrary\steamapps\common\Phoenix Point\PhoenixPointWin64_Data\Managed\UnityEngine.IMGUIModule.dll</HintPath>
+      <HintPath>$(GameManaged)\UnityEngine.IMGUIModule.dll</HintPath>
       <Private>False</Private>
     </Reference>
     <Reference Include="UnityEngine.TextRenderingModule">
-      <HintPath>..\ModSDK\UnityEngine.TextRenderingModule.dll</HintPath>
+      <HintPath>$(GameManaged)\UnityEngine.TextRenderingModule.dll</HintPath>
       <Private>False</Private>
     </Reference>
     <Reference Include="UnityEngine.UI">
-      <HintPath>..\ModSDK\UnityEngine.UI.dll</HintPath>
+      <HintPath>$(GameManaged)\UnityEngine.UI.dll</HintPath>
       <Private>False</Private>
     </Reference>
     <Reference Include="UnityEngine.UIModule, Version=0.0.0.0, Culture=neutral, processorArchitecture=MSIL">
       <SpecificVersion>False</SpecificVersion>
-      <HintPath>..\ModSDK\UnityEngine.UIModule.dll</HintPath>
+      <HintPath>$(GameManaged)\UnityEngine.UIModule.dll</HintPath>
       <Private>False</Private>
     </Reference>
   </ItemGroup>

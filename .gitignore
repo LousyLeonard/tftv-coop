@@ -366,3 +366,8 @@ FodyWeavers.xsd
 # Local build artifact — built by TFTV.csproj, deployed to the game's TestMod folder. Not tracked.
 /Dist/TFTV.dll
 /Dist/TFTV.pdb
+
+# coop release: MinGit (fetched by tools/make-release.ps1), build stamp, release output
+/Dist/mingit/
+/Dist/COOP-BUILD.txt
+/out/

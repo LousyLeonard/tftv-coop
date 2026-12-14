@@ -9,6 +9,7 @@
     <AssemblyName>coop-cli</AssemblyName>
     <RootNamespace>CoopCli</RootNamespace>
     <NoWarn>CS0649</NoWarn>
+    <GameDir Condition=" '$(GameDir)' == '' ">D:\SteamLibrary\steamapps\common\Phoenix Point</GameDir>
   </PropertyGroup>
 
   <ItemGroup>
@@ -17,7 +18,7 @@
 
   <ItemGroup>
     <Reference Include="Newtonsoft.Json">
-      <HintPath>..\..\ModSDK\Newtonsoft.Json.dll</HintPath>
+      <HintPath>$(GameDir)\PhoenixPointWin64_Data\Managed\Newtonsoft.Json.dll</HintPath>
     </Reference>
   </ItemGroup>
 

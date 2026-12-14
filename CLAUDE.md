@@ -16,7 +16,8 @@ One shared campaign. A host runs the geoscape; tactical missions are handed to d
 - Mod code: C#, .NET Framework 4.7.2, Harmony patches (old-style csproj, `TFTV/TFTV.csproj`).
 - Sync, campaign lock and their settings screen: in the mod (`TFTV/TFTVCoop/Net`, `CoopSync`, `CoopSettingsScreen`); git and ssh run as hidden processes. No separate launcher (removed 2026-12-14). `coop-cli/` is a .NET Framework 4.7.2 test tool that compiles the same `Net` code (second player on one PC; `coop-cli/test-two-players.ps1`).
 - Game: Phoenix Point Complete Edition on Steam, Steam library on `D:\SteamLibrary`. TFTV requires all DLC.
-- `TFTV/TFTV.csproj` has some HintPaths pointing at `C:\Program Files (x86)\Steam\steamapps\common\Phoenix Point\...`; these must point at the D: install (`D:\SteamLibrary\steamapps\common\Phoenix Point\PhoenixPointWin64_Data\Managed\`). Most references come from `ModSDK/`.
+- `TFTV/TFTV.csproj` references only the installed game: `$(GameDir)` (default `D:\SteamLibrary\steamapps\common\Phoenix Point`; override with `/p:GameDir=` or a `GameDir` environment variable), its `PhoenixPointWin64_Data\Managed` and the game's own `ModSDK\0Harmony.dll`. The repo's `ModSDK/` (upstream's outdated copy of game DLLs) was removed 2026-12-14: no game DLLs in this public repo.
+- Releases: built locally with `tools/make-release.ps1 [-Publish]` (Release build, also installed to TestMod, zipped with MinGit, tagged `coop-<date>`, GitHub release marked Latest); no CI. Players install the zip into `<game>\Mods\TFTV` (README.md). See docs/releasing.md.
 - Build flow: `TFTV.csproj` outputs to `Dist/`, and its post-build step copies `Dist/*` to `%USERPROFILE%\AppData\LocalLow\Snapshot Games Inc\Phoenix Point\Steam\WorkshopTool\TestMod`, which the game loads as a local mod (launch Steam with "Play Phoenix Point with mods", enable it in the Mods menu).
 - Branches: `coop` is the working branch, based on upstream tag `v.1.1.4.7` (latest public TFTV release, Hotfix 2 for Patch 26). `master` mirrors upstream master, which carries unreleased internal-beta builds (1.1.4.8+); never commit coop work to it. Remotes: `origin` = the fork, `upstream` = github.com/Voland163/TFTV. When upstream publishes a new release, merge its tag into `coop`.
 - All players must run the same build of `coop`; tag each build the group plays.
@@ -91,7 +92,7 @@ Risks: delegated site must be frozen; results land late (keep gaps short); resul
 ## Next steps
 
 1. Install Phoenix Point (Steam, D: library), run once unmodded, disable Steam Cloud for it.
-2. Fix `TFTV.csproj` HintPaths for the D: install; build the solution (post-build copies it into TestMod).
+2. Build the solution (post-build copies it into TestMod).
 3. Launch with mods, enable TFTV, start a campaign to confirm the build loads.
 4. Read `GeoMission.Complete` / `ApplyMissionResults` and `CustomSoldierDbDef` bodies in ILSpy.
 5. Prototype: mod that exports `TacMissionResult` at battle end and imports it into a second copy of the save via `Complete()`; verify XP, injuries and rewards.
