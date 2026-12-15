@@ -8,6 +8,7 @@ A shared Phoenix Point campaign for a group of friends, built on the [Terror fro
 - **Hand battles to other players.** On a mission's deployment screen the holder presses **DELEGATE** instead of launching. The mission goes to the repo as a *ticket*, and the holder carries on with the geoscape. Any player can pick the ticket up from **LOAD COOP GAME** and play the battle.
 - **Battle Reports.** When a delegated battle ends, its result goes back through the repo. The next time the holder is on the geoscape, a **Battle Report** pops up: debrief it and the result is applied as if the holder had played it (soldiers' XP, injuries, loot, story events).
 - **A shared character pool.** Design soldiers in the game's own 3D soldier editor; they're shared with the whole group and join the shared campaign as recruits.
+- **Armour looks and free colours.** Dress any soldier in any armour model in the game while the armour they wear keeps giving the stats, and give hair, eyes and armour any colour from a palette.
 - **Everything happens in the game.** It syncs with the repo by itself (every 45 seconds, and at once when something happens); nothing else to run.
 
 Everyone in the campaign must run the **same release** of this mod.
@@ -51,12 +52,22 @@ Your settings and key are in `%LOCALAPPDATA%\TftvCoop`.
 Soldiers the group designs, like XCOM's character pool. They're kept in the campaign repo, so everyone sees and edits the same pool.
 
 - **Open it:** on any geoscape (the shared campaign or a game of your own), press **CHARACTER POOL** beside SYNC, or type `coop_pool` in the console. It opens the game's soldier editor on a stand-in soldier, who never joins your squad.
-- **Edit:** the list on the right shows the pool; click a soldier (or use the arrows by their name) to edit them. Every option is available, whatever the story has unlocked. Changes save by themselves and are sent to the repo shortly after.
+- **Edit:** the screen has four columns: the options, the soldier, their armour looks, and the pool list on the right. Click a soldier in the list (or use the arrows by their name) to edit them. Every option is available, whatever the story has unlocked. Changes save by themselves and are sent to the repo shortly after.
 - **NEW** adds a random soldier; rename them by clicking their name at the top. **COPY** duplicates the soldier you're on as "Name (1)". **DELETE** (press twice) removes them for everyone; recruits already made from them stay.
 - **RECRUIT AS** (top of the options on the left) sets who they can join: anyone, a faction (Phoenix, New Jericho, Anu, Synedrion), or one class of that faction. The model wears that class's gear in that faction's colours.
 - **In the campaign:** every new human recruit (your base's, havens', rewards) is a pool soldier when one fits their sex, faction and class and isn't already serving (a soldier is drawn again 30 days later only if nobody of that name serves). With no fit, the game's own recruit. Only the shared campaign recruits from the pool; your own games don't.
-- **What the pool sets:** name and looks (head, hair, colours, voice; armour colours and pattern, or the faction's if left open). The recruit's class, stats, abilities and gear come from the game as usual.
+- **What the pool sets:** name and looks (head, hair, colours, voice; armour colours and pattern, or the faction's if left open; armour looks and free colours). The recruit's class, stats, abilities and gear come from the game as usual.
 - **Another campaign:** copy the repo's `pool` folder into the other campaign's repo to give it the same pool.
+
+## Armour looks and colours
+
+In the soldier editor (CUSTOMIZE on a soldier, or the character pool), for any human soldier:
+
+- **HELMET LOOK, TORSO LOOK, LEGS LOOK** (right of the soldier): show any armour model in the game on that part, from every faction, enemies and aliens included, skins too. The armour the soldier actually wears still gives the stats and is still earned through research and manufacturing as usual; **AS WORN** shows the worn armour. Hold Shift on the arrows to step 10 at a time.
+- **Colours:** click the swatch on HAIR COLOR, EYE COLOR, PRIMARY COLOR or SECONDARY COLOR for a palette: pick any colour, or one of the game's presets underneath.
+- **Where they show:** the soldier editor and other screens with the rotating soldier, and in battle (the soldier and their portrait in the squad bar). They're saved with the campaign and go with the soldier into delegated battles. Personnel and recruit portrait pictures still show the worn armour and preset colours.
+- **Mixing armour lines:** pieces come from different armours, so some combinations leave gaps (a short torso over long legs) or overlap, and some enemy or alien pieces look odd on a soldier. A helmet look decides what it covers: an open one shows the face, a closed one hides it. A piece that fails to draw is dropped for the session and the worn armour shows instead.
+- **Pool soldiers:** set looks and colours in the character pool too; a recruit drawn from that soldier joins with them.
 
 ## For the campaign owner
 
