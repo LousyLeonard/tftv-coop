@@ -29,7 +29,21 @@ namespace TFTV.TFTVCoop.Net
             get
             {
                 string bundled = Path.Combine(BundledFolder ?? "", "mingit", "cmd", "git.exe");
-                return File.Exists(bundled) ? bundled : "git";
+                return File.Exists(bundled) && !IsTestMod ? bundled : "git";
+            }
+        }
+
+        /// <summary>
+        /// The mod runs from the game's TestMod folder (a development build). That folder is under AppData\LocalLow, whose
+        /// files are labelled Low integrity; Windows runs a Low-labelled exe at low integrity, so a MinGit there can write
+        /// nowhere ("Permission denied" on .git\FETCH_HEAD). Development builds use the installed git instead.
+        /// </summary>
+        private static bool IsTestMod
+        {
+            get
+            {
+                string folder = (BundledFolder ?? "").Replace('/', '\\').TrimEnd('\\');
+                return folder.EndsWith(@"\WorkshopTool\TestMod", StringComparison.OrdinalIgnoreCase);
             }
         }
 

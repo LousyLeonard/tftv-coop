@@ -145,7 +145,7 @@ namespace TFTV.TFTVCoop
                 // loading the free campaign from LOAD COOP GAME takes it
                 if (!state.HolderIsMe && state.Holder == null && IsCampaignEntry(save))
                 {
-                    CoopSync.Service.Request(Net.CampaignAction.Take);
+                    _takeTicket = CoopSync.Service.Request(Net.CampaignAction.Take);
                     TFTVLogger.Always("[Coop] loading the free campaign: taking it");
                     _inCampaign = true;
                 }
@@ -162,6 +162,9 @@ namespace TFTV.TFTVCoop
                 HandBack($"loading {save?.Name}, not the campaign");
             }
         }
+
+        /// <summary>The sync that takes the campaign after loading it free from LOAD COOP GAME (0: none under way).</summary>
+        private static long _takeTicket;
 
         /// <summary>Set while the holder is in the campaign (since loading it), so returning to the main menu hands it back.</summary>
         private static bool _inCampaign;
@@ -189,9 +192,25 @@ namespace TFTV.TFTVCoop
         /// <summary>Called on geoscape start: a stale copy of the campaign gets a warning.</summary>
         internal static void OnGeoscapeStart(GeoLevelController level)
         {
+            // loading the free campaign takes it in the background (a push to the repo): judge once that has finished
+            GameUtl.GameComponent<PhoenixGame>().Timing.Start(WarnIfNotHeldCrt());
+        }
+
+        private static IEnumerator<NextUpdate> WarnIfNotHeldCrt()
+        {
+            long ticket = _takeTicket;
+            DateTime until = DateTime.UtcNow.AddSeconds(60);
+            while (ticket != 0 && !CoopSync.Service.Done(ticket) && DateTime.UtcNow < until)
+            {
+                yield return NextUpdate.NextFrame; // real time: the geoscape may be paused
+            }
+            if (_takeTicket == ticket)
+            {
+                _takeTicket = 0;
+            }
             if (!LoadedWithoutLock())
             {
-                return;
+                yield break;
             }
             State state = Read();
             string who = state.Holder == null ? "Nobody holds it right now: take it by loading it from LOAD COOP GAME on the main menu."
