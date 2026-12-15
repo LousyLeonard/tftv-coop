@@ -263,6 +263,8 @@ namespace TFTV
                 TFTV.TFTVIncidents.Affinities.AffinityBenefitsChoices.ClearChoiceCaches();
                 // campaign state: restored from the geoscape save (TFTVGSInstanceData) after this clear
                 TFTVExperienceDistribution.PendingDeathSkillPointRefunds.Clear();
+                TFTVCoop.CoopCharacterPool.Drawn = new Dictionary<string, int>(); // tftv-coop
+                TFTVCoop.CoopPoolWorkshop.Reset();
                 // before the new level ticks (OnLevelStart is too late: the event system can tick first)
                 TFTVBaseRework.BaseConstructionVisuals.ClearForLevelChange();
                 TFTV.TFTVIncidents.AdvanceWarningHavenAttack.HavenAttackRiskService.Clear();

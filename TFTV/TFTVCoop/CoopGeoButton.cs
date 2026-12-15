@@ -12,8 +12,8 @@ namespace TFTV.TFTVCoop
 {
     /// <summary>
     /// A square geoscape button in the row of the Bases button (bottom right): built from TFTV's Recruits button
-    /// (top label / icon / bottom label), or from Bases if that is missing. Slots count leftwards from Bases;
-    /// TFTV's Recruits button takes the first slot when it is shown.
+    /// (top label / icon / bottom label), or from Bases if that is missing. Slots count leftwards from Bases, after
+    /// TFTV's own buttons there (Recruits, slot 1; Marketplace, slot 2) when they are shown.
     /// </summary>
     internal class CoopGeoButton
     {
@@ -144,8 +144,11 @@ namespace TFTV.TFTVCoop
             }
             RectTransform baseRect = (RectTransform)bases.transform;
             RectTransform rect = (RectTransform)_button.transform;
+            // TFTV's own buttons come first: Recruits in slot 1, Marketplace in slot 2 (when shown)
             Transform recruits = bases.transform.parent.Find("UIButton_Icon_Recruits");
-            int slot = coopSlot + 1 + (recruits != null && recruits.gameObject.activeSelf ? 1 : 0);
+            Transform marketplace = bases.transform.parent.Find("UIButton_Icon_Marketplace");
+            int taken = marketplace != null && marketplace.gameObject.activeSelf ? 2 : recruits != null && recruits.gameObject.activeSelf ? 1 : 0;
+            int slot = coopSlot + 1 + taken;
             rect.anchorMin = baseRect.anchorMin;
             rect.anchorMax = baseRect.anchorMax;
             rect.pivot = baseRect.pivot;

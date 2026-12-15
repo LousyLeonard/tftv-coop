@@ -43,6 +43,7 @@ namespace TFTV
         // Death SP refunds deferred while the soldier is a Project Osiris candidate (added later: null in older saves)
         public Dictionary<int, int> PendingDeathSkillPointRefunds;
         public List<TFTVCoop.CoopDelegation.Record> CoopDelegations; // tftv-coop: delegated missions (TFTVCoop/CoopDelegation)
+        public Dictionary<string, int> CoopPoolDrawn; // tftv-coop: character pool soldiers this campaign has drawn, by in-game day (TFTVCoop/CoopCharacterPool)
         public Dictionary<int, Dictionary<string, double>> PhoenixBasesUnderAttack = TFTVBaseDefenseGeoscape.PhoenixBasesUnderAttack;
         public Dictionary<int, int> PhoenixBasesContainmentBreach = TFTVBaseDefenseGeoscape.PhoenixBasesUnderAttackSchedule;
         public List<int> InfestedPhoenixBases = new List<int>();
@@ -298,6 +299,7 @@ namespace TFTV
                 ProjectOsirisSlugOGStrength = TFTVRevenant.TFTVRevenantResearch.SlugOGStrength,
                 PendingDeathSkillPointRefunds = new Dictionary<int, int>(TFTVExperienceDistribution.PendingDeathSkillPointRefunds),
                 CoopDelegations = TFTVCoop.CoopDelegation.Records,
+                CoopPoolDrawn = new Dictionary<string, int>(TFTVCoop.CoopCharacterPool.Drawn),
                 PhoenixBasesUnderAttack = TFTVBaseDefenseGeoscape.PhoenixBasesUnderAttack,
                 PhoenixBasesContainmentBreach = TFTVBaseDefenseGeoscape.PhoenixBasesUnderAttackSchedule,
                 InfestedPhoenixBases = TFTVBaseDefenseGeoscape.PhoenixBasesInfested,
@@ -398,6 +400,7 @@ namespace TFTV
                     }
                 }
                 TFTVCoop.CoopDelegation.Records = data.CoopDelegations ?? new List<TFTVCoop.CoopDelegation.Record>();
+                TFTVCoop.CoopCharacterPool.Drawn = data.CoopPoolDrawn ?? new Dictionary<string, int>();
                 TFTVBaseDefenseGeoscape.PhoenixBasesUnderAttack = data.PhoenixBasesUnderAttack;
                 TFTVBaseDefenseGeoscape.PhoenixBasesUnderAttackSchedule = data.PhoenixBasesContainmentBreach;
                 TFTVBaseDefenseGeoscape.PhoenixBasesInfested = data.InfestedPhoenixBases;

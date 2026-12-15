@@ -89,6 +89,39 @@ Check 'played ticket leaves the repo, result arrives' ((RepoFile 'tickets/coop_t
 Invoke-Cli a sync | Out-Null
 Check 'a gets the result; the played ticket leaves a''s inbox' ((Test-Path (Join-Path (CoopOf a) 'inbox\results\result_t1.zsav')) -and -not (Test-Path (Join-Path (CoopOf a) 'inbox\tickets\coop_ticket_t1.zsav')))
 
+# --- character pool: what the mod writes on SAVE / DELETE (Net\CoopPool), one file per soldier
+function PoolSoldier($p, $id, $name) {
+    $out = Join-Path (CoopOf $p) 'outbox\pool'
+    New-Item -ItemType Directory -Force $out | Out-Null
+    @{ Format = 1; Id = $id; Name = $name; Sex = 'Female'; CreatedBy = $p } | ConvertTo-Json | Set-Content (Join-Path $out "soldier_$id.json")
+}
+function PoolNames($p) {
+    $folder = Join-Path (CoopOf $p) 'pool'
+    if (-not (Test-Path $folder)) { return '' }
+    (Get-ChildItem $folder -Filter 'soldier_*.json' | ForEach-Object { (Get-Content $_.FullName -Raw | ConvertFrom-Json).Name } | Sort-Object) -join ','
+}
+PoolSoldier a 's1' 'Ana'
+Invoke-Cli a sync | Out-Null
+Check 'pool soldier pushed, outbox emptied, mirrored locally' ((RepoFile 'pool/soldier_s1.json') -match 'Ana' -and -not (Test-Path (Join-Path (CoopOf a) 'outbox\pool\soldier_s1.json')) -and (PoolNames a) -eq 'Ana')
+Invoke-Cli b sync | Out-Null
+Check 'other player gets the pool' ((PoolNames b) -eq 'Ana')
+# both edit at once: different soldiers both land; the same soldier keeps the last one sent
+PoolSoldier a 's2' 'Bea'
+PoolSoldier b 's3' 'Cat'
+PoolSoldier b 's1' 'Ana Renamed'
+Invoke-Cli a sync | Out-Null
+Invoke-Cli b sync | Out-Null
+Invoke-Cli a sync | Out-Null
+Check 'edits by two players merge' ((PoolNames a) -eq 'Ana Renamed,Bea,Cat' -and (PoolNames b) -eq 'Ana Renamed,Bea,Cat')
+$out = Join-Path (CoopOf b) 'outbox\pool'; Set-Content (Join-Path $out 'soldier_s2.delete') 'x'
+Invoke-Cli b sync | Out-Null
+Invoke-Cli a sync | Out-Null
+Check 'a deletion leaves the repo and everyone''s pool' ((RepoFile 'pool/soldier_s2.json') -eq '' -and (PoolNames a) -eq 'Ana Renamed,Cat' -and -not (Test-Path (Join-Path $out 'soldier_s2.delete')))
+'{"Format":1,"RecruitChance":100}' | Set-Content (Join-Path (CoopOf a) 'outbox\pool\pool.json')
+Invoke-Cli a sync | Out-Null
+Invoke-Cli b sync | Out-Null
+Check 'pool settings are shared' ((Get-Content (Join-Path (CoopOf b) 'pool\pool.json') -Raw) -match '100')
+
 # --- two players taking at once: one winner, three rounds
 foreach ($round in 1..3) {
     $jobs = foreach ($p in 'a', 'b') {

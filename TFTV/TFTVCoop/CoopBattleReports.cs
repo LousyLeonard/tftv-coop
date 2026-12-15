@@ -132,6 +132,7 @@ namespace TFTV.TFTVCoop
             // Battle Reports are the campaign holder's: a copy of the shared campaign without the lock gets none
             List<Report> pending = CoopCampaign.LoadedWithoutLock() ? new List<Report>() : Pending();
             CoopSync.RefreshButton(level);
+            CoopPoolWorkshop.RefreshButton(level);
             ReportsButton.Refresh(level, pending.Count);
 
             if (_prompting || _applying || CoopDelegation.Busy || !(level.View.CurrentViewState is UIStateVehicleSelected))
@@ -206,14 +207,14 @@ namespace TFTV.TFTVCoop
             File.Move(path, target);
         }
 
-        /// <summary>BATTLE REPORT(S) beside the geoscape's Bases button (after SYNC), shown and pulsing while reports wait.</summary>
+        /// <summary>BATTLE REPORT(S) beside the geoscape's Bases button (after SYNC and CHARACTER POOL), shown and pulsing while reports wait.</summary>
         private static class ReportsButton
         {
             private static readonly CoopGeoButton _button = new CoopGeoButton("CoopReportsButton", "objective.png", OnClicked);
 
             internal static void Refresh(GeoLevelController level, int count)
             {
-                _button.Show(level, count > 0, 1, "BATTLE", count == 1 ? "REPORT" : $"REPORTS ({count})", pulse: true);
+                _button.Show(level, count > 0, 2, "BATTLE", count == 1 ? "REPORT" : $"REPORTS ({count})", pulse: true);
             }
 
             private static void OnClicked()
@@ -302,6 +303,8 @@ namespace TFTV.TFTVCoop
                     _settingsButton = MenuButton("CoopSettingsButton", SettingsLabel, clone.transform.GetSiblingIndex() + 1, () => CoopSettingsScreen.Open(_loadGame));
                     // the menu stays open while tickets arrive (sync, coop_deliver): check every couple of seconds
                     _loadGame.transform.parent.gameObject.AddComponent<MenuWatcher>();
+                    // the menu's row was getting long: it wraps onto two rows, in the same order
+                    CoopMenuRows.Build(_loadGame);
                     TFTVLogger.Always("[Coop] LOAD COOP GAME button created");
                 }
                 Refresh();

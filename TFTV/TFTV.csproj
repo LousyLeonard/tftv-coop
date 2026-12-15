@@ -426,10 +426,14 @@
     <Compile Include="TFTVCoop\CoopGeoButton.cs" />
     <Compile Include="TFTVCoop\CoopSync.cs" />
     <Compile Include="TFTVCoop\CoopSettingsScreen.cs" />
+    <Compile Include="TFTVCoop\CoopUi.cs" />
+    <Compile Include="TFTVCoop\CoopCharacterPool.cs" />
+    <Compile Include="TFTVCoop\CoopPoolWorkshop.cs" />
     <Compile Include="TFTVCoop\Net\CoopNetSettings.cs" />
     <Compile Include="TFTVCoop\Net\CoopGit.cs" />
     <Compile Include="TFTVCoop\Net\CoopSyncEngine.cs" />
     <Compile Include="TFTVCoop\Net\CoopSyncService.cs" />
+    <Compile Include="TFTVCoop\Net\CoopPool.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="TFTVTacticalUtils.cs" />
     <Compile Include="TFTVTradingRecruiting.cs" />

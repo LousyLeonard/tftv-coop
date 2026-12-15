@@ -16,13 +16,10 @@ namespace TFTV.TFTVCoop
     /// </summary>
     internal static class CoopSettingsScreen
     {
-        private static readonly Color Panel = new Color(0.05f, 0.08f, 0.11f, 0.98f);
-        private static readonly Color Field = new Color(0.12f, 0.17f, 0.22f, 1f);
-        private static readonly Color ButtonColor = new Color(0.16f, 0.23f, 0.29f, 1f);
-        private static readonly Color Accent = new Color32(210, 138, 48, 255);
-        private static readonly Color Muted = new Color(1f, 1f, 1f, 0.6f);
-        private static readonly Color Good = new Color(0.45f, 0.85f, 0.5f, 1f);
-        private static readonly Color Bad = new Color(1f, 0.45f, 0.4f, 1f);
+        private static readonly Color Accent = CoopUi.Accent;
+        private static readonly Color Muted = CoopUi.Muted;
+        private static readonly Color Good = CoopUi.Good;
+        private static readonly Color Bad = CoopUi.Bad;
 
         private static GameObject _root;
 
@@ -34,8 +31,7 @@ namespace TFTV.TFTVCoop
                 return;
             }
             Canvas canvas = anchor.GetComponentInParent<Canvas>()?.rootCanvas;
-            Font font = anchor.GetComponentsInChildren<Text>(true).Select(t => t.font).FirstOrDefault(f => f != null)
-                ?? Resources.GetBuiltinResource<Font>("Arial.ttf");
+            Font font = CoopUi.FontOf(anchor);
             if (canvas == null)
             {
                 TFTVLogger.Always("[Coop] COOP SETTINGS: no canvas to draw on");
@@ -48,7 +44,7 @@ namespace TFTV.TFTVCoop
 
         private class Screen : MonoBehaviour
         {
-            private Font _font;
+            private CoopUi _ui;
             private InputField _name;
             private InputField _repo;
             private Text _key;
@@ -59,7 +55,7 @@ namespace TFTV.TFTVCoop
             private Button _takeOver;
             private Button _freeLock;
             private readonly List<Button> _workButtons = new List<Button>();
-            private readonly List<Behaviour> _disabledHotkeys = new List<Behaviour>();
+            private List<Behaviour> _disabledHotkeys = new List<Behaviour>();
 
             // set by worker threads, shown by Update
             private volatile string _pendingMessage;
@@ -73,38 +69,11 @@ namespace TFTV.TFTVCoop
 
             internal void Build(Font font, Canvas rootCanvas)
             {
-                _font = font;
+                _ui = new CoopUi(font);
                 RectTransform root = (RectTransform)transform;
-                Stretch(root);
-
-                // drawn above the menu, and it takes the clicks
-                Canvas canvas = gameObject.AddComponent<Canvas>();
-                canvas.overrideSorting = true;
-                canvas.sortingOrder = 30000;
-                gameObject.AddComponent<GraphicRaycaster>();
-                Image shade = gameObject.AddComponent<Image>();
-                shade.color = new Color(0f, 0f, 0f, 0.75f);
-
-                // the main menu's own hotkeys would react to typing
-                foreach (Behaviour hotkey in rootCanvas.GetComponentsInChildren<Behaviour>(true).Where(b => b is PhoenixPoint.Common.View.ViewControllers.HotkeyController && b.enabled))
-                {
-                    hotkey.enabled = false;
-                    _disabledHotkeys.Add(hotkey);
-                }
-
-                RectTransform panel = Box("Panel", root, Panel);
-                panel.anchorMin = panel.anchorMax = panel.pivot = new Vector2(0.5f, 0.5f);
-                panel.sizeDelta = new Vector2(1500f, 1180f);
-                Outline outline = panel.gameObject.AddComponent<Outline>();
-                outline.effectColor = new Color(Accent.r, Accent.g, Accent.b, 0.6f);
-                outline.effectDistance = new Vector2(2f, -2f);
-                VerticalLayoutGroup column = panel.gameObject.AddComponent<VerticalLayoutGroup>();
-                column.padding = new RectOffset(56, 56, 40, 40);
-                column.spacing = 12f;
-                column.childControlHeight = true;
-                column.childControlWidth = true;
-                column.childForceExpandHeight = false;
-                column.childForceExpandWidth = true;
+                // drawn above the menu, and it takes the clicks; the main menu's own hotkeys would react to typing
+                _disabledHotkeys = CoopUi.Overlay(root, rootCanvas);
+                RectTransform panel = CoopUi.MainPanel(root, new Vector2(1500f, 1180f));
 
                 Label(panel, "COOP SETTINGS", 52, Accent, FontStyle.Bold, 70f);
                 Label(panel, "This player, and the campaign repo the group shares (tickets, battle reports and the campaign go through it).", 28, Muted, FontStyle.Normal, 40f);
@@ -133,9 +102,7 @@ namespace TFTV.TFTVCoop
                 _takeOver = Button(campaignRow, "TAKE OVER", () => Confirm("takeover", _takeOver, CampaignAction.TakeOver, "Taking the campaign over..."));
                 _freeLock = Button(campaignRow, "FREE LOCK", () => Confirm("break", _freeLock, CampaignAction.Break, "Freeing the campaign..."));
 
-                LayoutElement gap = new GameObject("Gap", typeof(RectTransform)).AddComponent<LayoutElement>();
-                gap.transform.SetParent(panel, false);
-                gap.flexibleHeight = 1f;
+                CoopUi.Gap(panel);
                 RectTransform closeRow = Row(panel);
                 closeRow.GetComponent<HorizontalLayoutGroup>().childAlignment = TextAnchor.MiddleRight;
                 closeRow.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false;
@@ -247,13 +214,7 @@ namespace TFTV.TFTVCoop
 
             private void Close()
             {
-                foreach (Behaviour hotkey in _disabledHotkeys)
-                {
-                    if (hotkey != null)
-                    {
-                        hotkey.enabled = true;
-                    }
-                }
+                CoopUi.Restore(_disabledHotkeys);
                 _root = null;
                 Destroy(gameObject);
             }
@@ -372,122 +333,15 @@ namespace TFTV.TFTVCoop
 
             private void Work(Button button) => _workButtons.Add(button);
 
-            // ------------------------------------------------------------ building blocks
+            // ------------------------------------------------------------ building blocks (CoopUi)
 
-            private static void Stretch(RectTransform rect)
-            {
-                rect.anchorMin = Vector2.zero;
-                rect.anchorMax = Vector2.one;
-                rect.offsetMin = Vector2.zero;
-                rect.offsetMax = Vector2.zero;
-            }
+            private Text Label(Transform parent, string text, int size, Color color, FontStyle style, float height) => _ui.Label(parent, text, size, color, style, height);
 
-            private static RectTransform Box(string name, Transform parent, Color color)
-            {
-                GameObject box = new GameObject(name, typeof(RectTransform), typeof(Image));
-                box.transform.SetParent(parent, false);
-                box.GetComponent<Image>().color = color;
-                return (RectTransform)box.transform;
-            }
+            private InputField Input(Transform parent, string value, string placeholder) => _ui.Input(parent, value, placeholder);
 
-            private Text Label(Transform parent, string text, int size, Color color, FontStyle style, float height)
-            {
-                GameObject go = new GameObject("Label", typeof(RectTransform), typeof(Text), typeof(LayoutElement));
-                go.transform.SetParent(parent, false);
-                go.GetComponent<LayoutElement>().minHeight = height;
-                Text label = go.GetComponent<Text>();
-                label.font = _font;
-                label.fontSize = size;
-                label.fontStyle = style;
-                label.color = color;
-                label.text = text;
-                label.supportRichText = false;
-                label.horizontalOverflow = HorizontalWrapMode.Wrap;
-                label.verticalOverflow = VerticalWrapMode.Overflow;
-                label.alignment = TextAnchor.MiddleLeft;
-                label.raycastTarget = false;
-                return label;
-            }
+            private RectTransform Row(Transform parent) => _ui.Row(parent);
 
-            private InputField Input(Transform parent, string value, string placeholder)
-            {
-                RectTransform box = Box("Input", parent, Field);
-                box.gameObject.AddComponent<LayoutElement>().minHeight = 64f;
-                Text text = Label(box, "", 30, Color.white, FontStyle.Normal, 0f);
-                Text hint = Label(box, placeholder, 28, new Color(1f, 1f, 1f, 0.3f), FontStyle.Italic, 0f);
-                foreach (Text t in new[] { text, hint })
-                {
-                    RectTransform rect = (RectTransform)t.transform;
-                    Stretch(rect);
-                    rect.offsetMin = new Vector2(18f, 4f);
-                    rect.offsetMax = new Vector2(-18f, -4f);
-                    t.horizontalOverflow = HorizontalWrapMode.Overflow;
-                    Destroy(t.GetComponent<LayoutElement>());
-                }
-                InputField input = box.gameObject.AddComponent<InputField>();
-                input.textComponent = text;
-                input.placeholder = hint;
-                input.targetGraphic = box.GetComponent<Image>();
-                input.lineType = InputField.LineType.SingleLine;
-                input.caretColor = Accent;
-                input.customCaretColor = true;
-                input.selectionColor = new Color(Accent.r, Accent.g, Accent.b, 0.4f);
-                input.text = value;
-                return input;
-            }
-
-            private RectTransform Row(Transform parent)
-            {
-                GameObject row = new GameObject("Row", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
-                row.transform.SetParent(parent, false);
-                row.GetComponent<LayoutElement>().minHeight = 70f;
-                HorizontalLayoutGroup layout = row.GetComponent<HorizontalLayoutGroup>();
-                layout.spacing = 14f;
-                layout.childControlWidth = true;
-                layout.childControlHeight = true;
-                layout.childForceExpandWidth = true;
-                layout.childForceExpandHeight = true;
-                return (RectTransform)row.transform;
-            }
-
-            private Button Button(Transform parent, string text, Action onClick, bool primary = false, float width = 0f)
-            {
-                RectTransform box = Box(text, parent, Color.white);
-                LayoutElement element = box.gameObject.AddComponent<LayoutElement>();
-                element.minHeight = 70f;
-                if (width > 0f)
-                {
-                    element.minWidth = width;
-                    element.preferredWidth = width;
-                }
-                Button button = box.gameObject.AddComponent<Button>();
-                button.targetGraphic = box.GetComponent<Image>();
-                Color normal = primary ? Accent : ButtonColor;
-                ColorBlock colors = button.colors;
-                colors.normalColor = normal;
-                colors.highlightedColor = Color.Lerp(normal, Color.white, 0.25f);
-                colors.pressedColor = Color.Lerp(normal, Color.black, 0.25f);
-                colors.selectedColor = normal;
-                colors.disabledColor = new Color(normal.r, normal.g, normal.b, 0.35f);
-                colors.colorMultiplier = 1f;
-                button.colors = colors;
-                button.onClick.AddListener(() =>
-                {
-                    try
-                    {
-                        onClick();
-                    }
-                    catch (Exception e)
-                    {
-                        TFTVLogger.Error(e);
-                    }
-                });
-                Text label = Label(box, text, 30, primary ? Color.black : Color.white, FontStyle.Bold, 0f);
-                label.alignment = TextAnchor.MiddleCenter;
-                Stretch((RectTransform)label.transform);
-                Destroy(label.GetComponent<LayoutElement>());
-                return button;
-            }
+            private Button Button(Transform parent, string text, Action onClick, bool primary = false, float width = 0f) => _ui.Button(parent, text, onClick, primary, width);
         }
     }
 }

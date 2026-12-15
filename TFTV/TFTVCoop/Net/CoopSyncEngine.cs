@@ -69,6 +69,7 @@ namespace TFTV.TFTVCoop.Net
     ///   coop\inbox\done (played tickets, applied results) -> removed from the repo, so nobody gets them again
     ///   coop\outbox\campaign (the holder's latest save) -> repo campaign\ ; repo campaign\ -> coop\campaign (+ state.json)
     ///   repo campaign\lock.json: the holder (no file: free)
+    ///   coop\outbox\pool (this player's character pool edits) -> repo pool\ ; repo pool\ -> coop\pool (CoopPool)
     /// Each sync starts from the remote's latest commit, so a rejected push is simply redone on top of it; taking the lock
     /// is a commit whose push is refused if someone else pushed first, so two players taking at once get one winner.
     /// Not thread-safe: CoopSyncService runs one sync at a time.
@@ -110,6 +111,7 @@ namespace TFTV.TFTVCoop.Net
 
                 // outbound: up to 4 attempts, each from the remote's latest commit
                 List<string> pushed = new List<string>();
+                Dictionary<string, DateTime> poolStaged = new Dictionary<string, DateTime>();
                 int removed = 0;
                 string campaignNote = "";
                 bool done = false;
@@ -120,13 +122,15 @@ namespace TFTV.TFTVCoop.Net
                     pushed = StageOutbox();
                     removed = RemoveFinished();
                     campaignNote = StageCampaign(action);
+                    poolStaged = CoopPool.Stage(_settings.CoopFolder, Repo("pool"));
                     Check(CoopGit.Run(RepoDir, _settings, "add", "-A", "--", "."));
                     if (CoopGit.Run(RepoDir, _settings, "status", "--porcelain").Output.Length == 0)
                     {
                         done = true; // nothing to send
                         break;
                     }
-                    string message = $"{_settings.PlayerName}: {pushed.Count(IsData)} file(s) sent, {removed} finished{(campaignNote.Length > 0 ? "; " + campaignNote : "")}";
+                    string message = $"{_settings.PlayerName}: {pushed.Count(IsData)} file(s) sent, {removed} finished{(campaignNote.Length > 0 ? "; " + campaignNote : "")}"
+                        + (poolStaged.Count > 0 ? $"; character pool: {poolStaged.Count} change(s)" : "");
                     Check(CoopGit.Run(RepoDir, _settings, "commit", "-q", "-m", message));
                     CoopGit.Result push = CoopGit.Run(RepoDir, _settings, "push", "-q", "origin", "HEAD:" + Branch);
                     if (push.Ok)
@@ -155,6 +159,8 @@ namespace TFTV.TFTVCoop.Net
                 outcome.NewResults = Deliver("results", Coop("inbox", "results"), state);
                 Withdraw(state);
                 outcome.Campaign = UpdateLocalCampaign();
+                CoopPool.Mirror(Repo("pool"), _settings.CoopFolder);
+                CoopPool.Sent(poolStaged); // pushed (or already in the repo): after the mirror, so the soldier never vanishes from view
                 state.Save();
 
                 outcome.Ok = true;
@@ -529,7 +535,7 @@ namespace TFTV.TFTVCoop.Net
                     return true;
                 }
             }
-            return File.Exists(Path.Combine(ExportFolder, "share"));
+            return File.Exists(Path.Combine(ExportFolder, "share")) || CoopPool.Pending(_settings.CoopFolder);
         }
     }
 }
