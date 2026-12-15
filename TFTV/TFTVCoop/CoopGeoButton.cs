@@ -21,6 +21,25 @@ namespace TFTV.TFTVCoop
         private readonly string _iconFile;
         private readonly Action _onClick;
         private PhoenixGeneralButton _button;
+        private int _fontSize;
+
+        /// <summary>
+        /// A label wider than the button (CHARACTER) spilled over the edges and its neighbours: it is drawn smaller until it fits
+        /// inside the button, at most the game's own size.
+        /// </summary>
+        private void Fit(Text label)
+        {
+            if (_button == null || _fontSize <= 0)
+            {
+                return;
+            }
+            float room = ((RectTransform)_button.transform).rect.width - 8f;
+            label.fontSize = _fontSize;
+            while (label.fontSize > 8 && label.preferredWidth > room)
+            {
+                label.fontSize--;
+            }
+        }
         private Text _top;
         private Text _bottom;
         private Image _icon;
@@ -59,8 +78,8 @@ namespace TFTV.TFTVCoop
                 return;
             }
             Place(level, coopSlot);
-            if (_top != null) _top.text = top;
-            if (_bottom != null) _bottom.text = bottom;
+            if (_top != null && _top.text != top) { _top.text = top; Fit(_top); }
+            if (_bottom != null && _bottom.text != bottom) { _bottom.text = bottom; Fit(_bottom); }
             _pulse.Active = pulse;
         }
 
@@ -99,6 +118,7 @@ namespace TFTV.TFTVCoop
             {
                 _bottom = texts.FirstOrDefault(t => t.gameObject.activeSelf); // the Bases layout: one label
             }
+            _fontSize = (_top ?? _bottom)?.fontSize ?? 0;
             foreach (Text other in texts.Where(t => t != _top && t != _bottom))
             {
                 other.text = "";
