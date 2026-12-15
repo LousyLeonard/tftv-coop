@@ -209,13 +209,18 @@ namespace TFTV.TFTVVanillaFixes.Geoscape
         [HarmonyPatch(typeof(GeoFaction), "OnCharacterAdded")]
         public static class GeoFaction_OnCharacterAdded_RefreshTagsPatch
         {
-            static void Postfix(GeoCharacter character)
+            static void Postfix(GeoFaction __instance, GeoCharacter character)
             {
                 if (character == null || character.Identity == null) return;
                 if (!character.TemplateDef.IsHuman) return;
 
                 // critical line: sync Identity -> GameTags immediately
                 character.RefreshTags();
+
+                if (__instance is GeoPhoenixFaction)
+                {
+                    TFTVCoop.ArmourLooks.OnJoined(character); // tftv-coop: a pool recruit brings their armour looks
+                }
             }
         }
 

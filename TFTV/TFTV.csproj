@@ -427,7 +427,10 @@
     <Compile Include="TFTVCoop\CoopSync.cs" />
     <Compile Include="TFTVCoop\CoopSettingsScreen.cs" />
     <Compile Include="TFTVCoop\CoopUi.cs" />
+    <Compile Include="TFTVCoop\ArmourLooks.cs" />
+    <Compile Include="TFTVCoop\ArmourLooksEditor.cs" />
     <Compile Include="TFTVCoop\CoopCharacterPool.cs" />
+    <Compile Include="TFTVCoop\CoopColours.cs" />
     <Compile Include="TFTVCoop\CoopPoolWorkshop.cs" />
     <Compile Include="TFTVCoop\Net\CoopNetSettings.cs" />
     <Compile Include="TFTVCoop\Net\CoopGit.cs" />

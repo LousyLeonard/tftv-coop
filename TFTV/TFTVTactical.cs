@@ -20,6 +20,7 @@ namespace TFTV
         // public int ExampleData;
         // Dictionary to transfer the characters geoscape stamina to tactical level by actor ID
         public Dictionary<int, List<string>> charactersWithBrokenLimbs = TFTVStamina.charactersWithDisabledBodyParts;
+        public Dictionary<int, string> CoopArmourLooks; // tftv-coop: armour looks by soldier id, carried from the geoscape (TFTVCoop/ArmourLooks)
         public int TBTVVariable;
         public bool UmbraResearched;
         public Dictionary<int, int> DeadSoldiersDelirium;// = TFTVRevenant.DeadSoldiersDelirium;
@@ -301,6 +302,7 @@ namespace TFTV
                 TFTVStamina.charactersWithDisabledBodyParts = data.charactersWithBrokenLimbs;
                 TFTVCoop.CoopStatsMerge.OnTacticalSaveLoaded(data.CoopStatsBase);
                 TFTVCoop.CoopDelegation.PlayingTicketId = data.CoopTicketId ?? TFTVCoop.CoopDelegation.PlayingTicketId;
+                TFTVCoop.ArmourLooks.Looks = data.CoopArmourLooks ?? new Dictionary<int, string>();
                 TFTVVoidOmens.VoidOmensCheck = data.VoidOmensCheck;
                 TFTVTouchedByTheVoid.TBTVVariable = data.TBTVVariable;
                 TFTVTouchedByTheVoid.UmbraResearched = data.UmbraResearched;
@@ -445,6 +447,7 @@ namespace TFTV
                 charactersWithBrokenLimbs = TFTVStamina.charactersWithDisabledBodyParts,
                 CoopStatsBase = TFTVCoop.CoopStatsMerge.StatsBase,
                 CoopTicketId = TFTVCoop.CoopDelegation.PlayingTicketId,
+                CoopArmourLooks = new Dictionary<int, string>(TFTVCoop.ArmourLooks.Looks),
                 VoidOmensCheck = TFTVVoidOmens.VoidOmensCheck,
                 TBTVVariable = TFTVTouchedByTheVoid.TBTVVariable,
                 UmbraResearched = TFTVTouchedByTheVoid.UmbraResearched,

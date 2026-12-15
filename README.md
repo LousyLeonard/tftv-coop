@@ -7,6 +7,7 @@ A shared Phoenix Point campaign for a group of friends, built on the [Terror fro
 - **One shared campaign.** The campaign lives in a private GitHub repo the group shares. One person at a time plays the geoscape (the *holder*). Anyone can take the campaign when it's free; every save the holder makes is sent to the repo, and the campaign is handed back when they leave it (main menu, another save, or closing the game).
 - **Hand battles to other players.** On a mission's deployment screen the holder presses **DELEGATE** instead of launching. The mission goes to the repo as a *ticket*, and the holder carries on with the geoscape. Any player can pick the ticket up from **LOAD COOP GAME** and play the battle.
 - **Battle Reports.** When a delegated battle ends, its result goes back through the repo. The next time the holder is on the geoscape, a **Battle Report** pops up: debrief it and the result is applied as if the holder had played it (soldiers' XP, injuries, loot, story events).
+- **A shared character pool.** Design soldiers in the game's own 3D soldier editor; they're shared with the whole group and join the shared campaign as recruits.
 - **Everything happens in the game.** It syncs with the repo by itself (every 45 seconds, and at once when something happens); nothing else to run.
 
 Everyone in the campaign must run the **same release** of this mod.
@@ -45,6 +46,18 @@ Your settings and key are in `%LOCALAPPDATA%\TftvCoop`.
 - **Stop playing:** go to the main menu or close the game; the campaign is handed back with your last save. If the game crashes, it's handed back the next time you start it.
 - **Someone left the campaign held:** COOP SETTINGS > **TAKE OVER** (press twice) gives you the campaign as of their last save.
 
+## Character pool
+
+Soldiers the group designs, like XCOM's character pool. They're kept in the campaign repo, so everyone sees and edits the same pool.
+
+- **Open it:** on any geoscape (the shared campaign or a game of your own), press **CHARACTER POOL** beside SYNC, or type `coop_pool` in the console. It opens the game's soldier editor on a stand-in soldier, who never joins your squad.
+- **Edit:** the list on the right shows the pool; click a soldier (or use the arrows by their name) to edit them. Every option is available, whatever the story has unlocked. Changes save by themselves and are sent to the repo shortly after.
+- **NEW** adds a random soldier; rename them by clicking their name at the top. **COPY** duplicates the soldier you're on as "Name (1)". **DELETE** (press twice) removes them for everyone; recruits already made from them stay.
+- **RECRUIT AS** (top of the options on the left) sets who they can join: anyone, a faction (Phoenix, New Jericho, Anu, Synedrion), or one class of that faction. The model wears that class's gear in that faction's colours.
+- **In the campaign:** every new human recruit (your base's, havens', rewards) is a pool soldier when one fits their sex, faction and class and isn't already serving (a soldier is drawn again 30 days later only if nobody of that name serves). With no fit, the game's own recruit. Only the shared campaign recruits from the pool; your own games don't.
+- **What the pool sets:** name and looks (head, hair, colours, voice; armour colours and pattern, or the faction's if left open). The recruit's class, stats, abilities and gear come from the game as usual.
+- **Another campaign:** copy the repo's `pool` folder into the other campaign's repo to give it the same pool.
+
 ## For the campaign owner
 
 1. Create an empty **private** repo on GitHub (default settings).
@@ -54,5 +67,6 @@ Your settings and key are in `%LOCALAPPDATA%\TftvCoop`.
 ## More
 
 - How it works: [docs/stage2-campaign-lock.md](docs/stage2-campaign-lock.md) (campaign and lock), [docs/stage4-delegation.md](docs/stage4-delegation.md) (delegated battles).
+- Soldier looks: what Phoenix Point lets you customise, how it compares with XCOM 2, and what could be added: [docs/customisation.md](docs/customisation.md).
 - Making a release: [docs/releasing.md](docs/releasing.md).
 - The original TFTV readme: [README.txt](README.txt).

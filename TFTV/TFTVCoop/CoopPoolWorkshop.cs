@@ -48,6 +48,26 @@ namespace TFTV.TFTVCoop
 
         internal static bool Active => _standIn != null;
 
+        /// <summary>The armour looks of the pool soldier being edited (ArmourLooks).</summary>
+        internal static string PoolLooks => Active ? _original?.Looks : null;
+
+        internal static void SetPoolLooks(string looks)
+        {
+            if (!Active || _original == null)
+            {
+                return;
+            }
+            SaveChanges();
+            PoolSoldier soldier = _original.Copy();
+            soldier.Looks = looks;
+            Save(soldier);
+            _original = soldier;
+            _panelView?.SendLater();
+        }
+
+        /// <summary>The pool's panel on the right, where the look rows go in the pool's editor.</summary>
+        internal static RectTransform PanelRect => _panel == null ? null : (RectTransform)_panel.transform;
+
         /// <summary>The appearance fields of a pool soldier (all strings), compared and merged one by one.</summary>
         private static readonly FieldInfo[] Fields = new[]
         {
@@ -85,6 +105,7 @@ namespace TFTV.TFTVCoop
             _panelView = _panel.AddComponent<Panel>();
             SideRows.Build(module);
             _panelView.Build(CoopUi.FontOf(module));
+            ArmourLooksEditor.Build(); // again, now beside the pool's panel (four columns)
         }
 
         private static PoolSoldier NewSoldier()
@@ -654,6 +675,8 @@ namespace TFTV.TFTVCoop
             private float _settledAt;
             private float _sendAt;
 
+            internal void SendLater() => _sendAt = Time.unscaledTime + 20f;
+
             /// <summary>Saves a change once the soldier has stayed the same for a moment (so clicking through hair styles saves
             /// the one you stop on), and sends saved changes after a quiet spell; leaving the soldier or the editor saves and
             /// sends at once.</summary>
@@ -734,12 +757,17 @@ namespace TFTV.TFTVCoop
                 Show();
             }
 
-            private static GameObject Copy(UIModuleCustomizationSection source, string name, string title, Action<int> step, int index)
+            internal static GameObject Copy(UIModuleCustomizationSection source, string name, string title, Action<int> step, int index)
             {
                 GameObject row = UnityEngine.Object.Instantiate(source.gameObject, source.transform.parent, worldPositionStays: false);
                 row.name = name;
                 UIModuleCustomizationSection section = row.GetComponent<UIModuleCustomizationSection>();
                 PhoenixPoint.Common.View.ViewControllers.PhoenixGeneralButton left = section.LeftArrow, right = section.RightArrow, centre = section.CentralButton;
+                foreach (PhoenixPoint.Common.View.ViewControllers.PhoenixGeneralButton button in new[] { left, right, centre })
+                {
+                    button.gameObject.SetActive(true);
+                    button.SetEnabled(true); // the source row may be switched off for the soldier on show ("Unique")
+                }
                 Text titleText = section.Title.GetComponent<Text>(), value = section.CurrentItem.GetComponent<Text>();
                 if (section.ImageBox != null)
                 {
@@ -767,7 +795,10 @@ namespace TFTV.TFTVCoop
                 left.PointerClicked = () => Step(-1);
                 right.PointerClicked = () => Step(+1);
                 centre.PointerClicked = () => Step(+1);
-                row.transform.SetSiblingIndex(index);
+                if (index >= 0)
+                {
+                    row.transform.SetSiblingIndex(index);
+                }
                 row.SetActive(true);
                 return row;
             }
@@ -819,6 +850,12 @@ namespace TFTV.TFTVCoop
             }
         }
 
+        /// <summary>A copy of an editor row (title, value, arrows) with its own logic removed and the arrows calling <paramref name="step"/>.</summary>
+        internal static GameObject CopyRow(UIModuleCustomizationSection source, string name, string title, Action<int> step)
+        {
+            return SideRows.Copy(source, name, title, step, -1);
+        }
+
         // ------------------------------------------------------------ the geoscape button
 
         private static readonly CoopGeoButton _button = new CoopGeoButton("CoopPoolButton", "Geoscape_UICanvasIcons_Actions_EliteSoldierRecruitment_uinomipmaps.png",
@@ -867,6 +904,7 @@ namespace TFTV.TFTVCoop
         {
             try
             {
+                ArmourLooksEditor.Remove();
                 if (CoopPoolWorkshop.Active)
                 {
                     CoopPoolWorkshop.Finish();

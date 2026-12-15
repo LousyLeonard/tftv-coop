@@ -917,6 +917,11 @@ namespace TFTV
                     throw;
                 }
             }
+
+            public static void Postfix()
+            {
+                TFTVCoop.ArmourLooksEditor.Build(); // tftv-coop: armour look rows on the right of the soldier
+            }
         }
 
         public static void LoadTFTVBackgrounds()

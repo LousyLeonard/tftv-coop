@@ -32,6 +32,7 @@ namespace TFTV.TFTVCoop.Net
         public string Faction;
         /// <summary>The class they can be recruited as (a ClassTagDef name, e.g. "Priest_ClassTagDef"); null: any. Only with a Faction.</summary>
         public string Class;
+        public string Looks; // armour looks, "Head=ItemDefName;Torso=...;Legs=..." (TFTVCoop/ArmourLooks); given to the recruit
         public string CreatedBy;
         public string UpdatedBy;
         public string UpdatedUtc;
