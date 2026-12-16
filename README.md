@@ -49,6 +49,8 @@ Your settings and key are in `%LOCALAPPDATA%\TftvCoop`.
 
 ## Character pool
 
+![The character pool in the soldier editor: options, soldier, armour looks and the pool list](docs/images/character-pool-editor.webp)
+
 Soldiers the group designs, like XCOM's character pool. They're kept in the campaign repo, so everyone sees and edits the same pool.
 
 - **Open it:** on any geoscape (the shared campaign or a game of your own), press **CHARACTER POOL** beside SYNC, or type `coop_pool` in the console. It opens the game's soldier editor on a stand-in soldier, who never joins your squad.
@@ -60,6 +62,8 @@ Soldiers the group designs, like XCOM's character pool. They're kept in the camp
 - **Another campaign:** copy the repo's `pool` folder into the other campaign's repo to give it the same pool.
 
 ## Armour looks and colours
+
+![A soldier in the editor with an Anu priest helmet, berserker torso and legs as looks](docs/images/armour-looks-soldier.webp)
 
 In the soldier editor (CUSTOMIZE on a soldier, or the character pool), for any human soldier:
 
